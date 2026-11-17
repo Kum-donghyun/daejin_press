@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import Footer from '../components/Footer';
+import { getCategoryTag } from '../utils/category';
 
 const API     = '/api';
 const BACKEND = '';
@@ -19,24 +20,7 @@ const SECTION_META = {
 
 const NAV_ITEMS = ['전체', '대학뉴스', '학술·문화', '오피니언', '기획특집', '학생자치', '지역사회'];
 
-const CAT_MAP = [
-  { key: '문화면',      label: '문화',       color: '#c62828' },
-  { key: '칼럼',        label: '특집',   color: '#6a1b9a' },
-  { key: '기자한마디',  label: '기자한마디', color: '#283593' },
-  { key: '조명탑',      label: '오피니언',   color: '#e65100' },
-  { key: '기획',        label: '기획',       color: '#00695c' },
-  { key: '지역사회',    label: '지역사회',   color: '#2e7d32' },
-  { key: '1면',         label: '대학뉴스',   color: '#1565c0' },
-  { key: '2면',         label: '학술',       color: '#1b5e20' },
-];
-
-function getCategoryTag(sectionKey) {
-  if (!sectionKey) return { label: '대학뉴스', color: '#003580' };
-  for (const c of CAT_MAP) {
-    if (sectionKey.includes(c.key)) return c;
-  }
-  return { label: '대학뉴스', color: '#003580' };
-}
+// 카테고리 표시는 메인 페이지와 동일한 공통 로직 사용 (utils/category.js)
 
 function stripHtml(html) {
   if (!html) return '';
@@ -54,7 +38,7 @@ function formatDate(dt) {
 
 /* 히어로 카드 (최신 1건, 사진 있을 때) */
 function HeroCard({ article, onClick }) {
-  const cat   = getCategoryTag(article.section_key);
+  const cat   = getCategoryTag(article);
   const title = stripHtml(article.title);
   const sub   = stripHtml(article.subtitle);
   const body  = stripHtml(article.body);
@@ -96,7 +80,7 @@ function HeroCard({ article, onClick }) {
 
 /* 가로형 리스트 카드 */
 function ListCard({ article, onClick, isLast }) {
-  const cat   = getCategoryTag(article.section_key);
+  const cat   = getCategoryTag(article);
   const title = stripHtml(article.title);
   const body  = stripHtml(article.body);
 
@@ -137,7 +121,7 @@ function ListCard({ article, onClick, isLast }) {
 
 /* 그리드 카드 (3열) */
 function GridCard({ article, onClick }) {
-  const cat   = getCategoryTag(article.section_key);
+  const cat   = getCategoryTag(article);
   const title = stripHtml(article.title);
   const body  = stripHtml(article.body);
 

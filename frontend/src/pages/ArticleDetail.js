@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 import CommentSection from '../components/CommentSection';
+import { getCategoryTag } from '../utils/category';
 
 const API     = '/api';
 const BACKEND = '';
@@ -30,21 +31,7 @@ function avgReadTime(total, count) {
 }
 
 /* ── 섹션 카테고리 색상 ── */
-const CAT_MAP = [
-  { key: '문화면',     label: '문화',       color: '#c62828' },
-  { key: '칼럼',       label: '특집',   color: '#6a1b9a' },
-  { key: '기자한마디', label: '기자한마디', color: '#283593' },
-  { key: '조명탑',     label: '오피니언',   color: '#e65100' },
-  { key: '기획',       label: '기획',       color: '#00695c' },
-  { key: '지역사회',   label: '지역사회',   color: '#2e7d32' },
-  { key: '1면',        label: '학생자치',   color: '#1565c0' },
-  { key: '2면',        label: '학술',       color: '#1b5e20' },
-];
-function getCategory(sectionKey) {
-  if (!sectionKey) return { label: '대학뉴스', color: '#003580' };
-  for (const c of CAT_MAP) if (sectionKey.includes(c.key)) return c;
-  return { label: '대학뉴스', color: '#003580' };
-}
+// 메인 페이지와 동일한 공통 카테고리 로직 사용 (utils/category.js)
 
 /* ── 인라인 텍스트에어리어 스타일 헬퍼 ── */
 function editStyle(base = {}) {
@@ -241,7 +228,7 @@ export default function ArticleDetail() {
     );
   }
 
-  const cat       = getCategory(article.section_key);
+  const cat       = getCategoryTag(article);
   const title     = editMode ? form.title     : stripHtml(article.title);
   const subtitle  = editMode ? form.subtitle  : stripHtml(article.subtitle);
   const body      = editMode ? form.body      : stripHtml(article.body);
