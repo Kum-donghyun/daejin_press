@@ -464,7 +464,7 @@ function MainPage() {
             <div style={{ marginTop: '36px', borderTop: '1px solid #2d3748', paddingTop: '28px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '18px' }}>
                 <i className="fab fa-youtube" style={{ color: '#FF0000', fontSize: '18px' }}></i>
-                <span style={{ fontSize: '15px', fontWeight: 900, color: '#fff' }}>DJU 영상 뉴스</span>
+                <span style={{ fontSize: '15px', fontWeight: 900, color: '#fff' }}>DJU 미디어센터 콘텐츠</span>
                 <span style={{ fontSize: '12px', color: '#6b7280' }}>대진대 공식 유튜브 채널</span>
               </div>
               <div style={{ display: 'flex', gap: '16px', overflowX: 'auto', paddingBottom: '8px' }}>

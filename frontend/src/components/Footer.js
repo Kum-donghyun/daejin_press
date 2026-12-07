@@ -14,7 +14,7 @@ function Footer() {
           <div style={{ gridColumn: 'span 2' }} className="footer-brand">
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
               <div style={{ width: '4px', height: '24px', background: '#d32f2f' }}></div>
-              <h2 style={{ color: '#fff', fontSize: '18px', fontWeight: 900, letterSpacing: '-0.5px' }}>대진대학교 신문사</h2>
+              <h2 style={{ color: '#fff', fontSize: '18px', fontWeight: 900, letterSpacing: '-0.5px' }}>대진대학교 미디어센터</h2>
             </div>
             <p style={{ fontSize: '13px', lineHeight: 1.8, marginBottom: '4px' }}>경기도 포천시 호국로 1007 대진대학교 학생회관 3층</p>
             <p style={{ fontSize: '13px', lineHeight: 1.8, marginBottom: '4px' }}>대표전화 031-539-1087</p>

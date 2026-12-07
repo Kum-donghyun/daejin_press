@@ -354,7 +354,7 @@ export default function ContactPage() {
 
         {/* 연락처 정보 */}
         <div style={{ marginTop: '32px', padding: '20px 24px', background: '#fff', borderRadius: '10px', border: '1px solid #f3f4f6', fontSize: '13px', color: '#6b7280', lineHeight: 1.9 }}>
-          <strong style={{ color: '#374151' }}>대진대학교 신문사</strong><br />
+          <strong style={{ color: '#374151' }}>대진대학교 미디어센터</strong><br />
           경기도 포천시 호국로 1007 학생회관 3층<br />
           대표전화 031-539-1087 · 이메일 20220875@daejin.ac.kr
         </div>

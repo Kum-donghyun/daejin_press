@@ -79,7 +79,7 @@ function Navbar() {
                 Since 1992
               </div>
               <h1 className="masthead-title text-center flex-1" style={{ color: '#003580' }}>
-                대진대학교 신문사
+                대진대학교 미디어센터
               </h1>
               <div className="hidden sm:block text-gray-400 text-xs tracking-widest text-right" style={{ width: '110px' }}>
                 DJU Press
