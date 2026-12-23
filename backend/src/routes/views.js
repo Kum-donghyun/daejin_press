@@ -87,11 +87,12 @@ router.get('/:id/stats', authenticate, async (req, res) => {
 
     // ── 대진대 핫이슈 산정용 상세 데이터 (최근 7일 vs 직전 7일, 3:2:1 가중치) ──
     const hot = await computeHotStats(req.params.id, 'newspaper');
+    const hasViews = Number(viewRow.view_count) > 0;
 
     res.json({
       view_count: viewRow.view_count,
-      read_count: timeRow.read_count,
-      avg_seconds: Math.round(timeRow.avg_seconds),
+      read_count: hasViews ? timeRow.read_count : 0,
+      avg_seconds: hasViews ? Math.round(timeRow.avg_seconds) : 0,
       comment_count: commentRow.comment_count,
       hot_issue: hot,
     });

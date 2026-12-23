@@ -133,10 +133,11 @@ router.get('/:id/stats', authenticate, async (req, res) => {
       [req.params.id]
     );
     const hot = await computeHotStats(req.params.id, 'online');
+    const hasViews = Number(viewRow.view_count) > 0;
     res.json({
       view_count: viewRow.view_count,
-      read_count: timeRow.read_count,
-      avg_seconds: Math.round(timeRow.avg_seconds),
+      read_count: hasViews ? timeRow.read_count : 0,
+      avg_seconds: hasViews ? Math.round(timeRow.avg_seconds) : 0,
       comment_count: commentRow.comment_count,
       hot_issue: hot,
     });
