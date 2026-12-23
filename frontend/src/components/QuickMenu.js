@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 const CATEGORY_ITEMS = [
   { label: '전체',     icon: 'fas fa-th-large' },
+  { label: '핫이슈',   icon: 'fas fa-fire' },
   { label: '대학뉴스', icon: 'fas fa-university' },
   { label: '학술·문화', icon: 'fas fa-palette' },
   { label: '오피니언', icon: 'fas fa-comment-alt' },

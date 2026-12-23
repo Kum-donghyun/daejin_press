@@ -10,6 +10,7 @@ const BACKEND = '';
 /* ── 섹션 메타 ────────────────────────────────────────────────────────────── */
 const SECTION_META = {
   '전체':    { label: '전체 기사',  desc: '모든 섹션의 승인된 기사',       color: '#003580', icon: 'fas fa-th-large' },
+  '핫이슈':   { label: '대진대 핫이슈', desc: '신문·온라인 기사 전체를 핫이슈 점수 순으로 (최근 7일 조회수×3 + 평균 체류시간×2 + 댓글×1)', color: '#c2410c', icon: 'fas fa-fire' },
   '대학뉴스': { label: '대학뉴스',  desc: '교내외 주요 소식과 대학 정책',   color: '#1565c0', icon: 'fas fa-university' },
   '학술·문화':{ label: '학술·문화', desc: '학술 연구와 문화·예술 이야기',   color: '#c62828', icon: 'fas fa-palette' },
   '오피니언': { label: '오피니언',  desc: '특집·조명탑·기자한마디',        color: '#e65100', icon: 'fas fa-comment-alt' },
@@ -18,7 +19,27 @@ const SECTION_META = {
   '지역사회': { label: '지역사회',  desc: '포천 지역 및 사회 이슈',        color: '#2e7d32', icon: 'fas fa-map-marker-alt' },
 };
 
-const NAV_ITEMS = ['전체', '대학뉴스', '학술·문화', '오피니언', '기획특집', '학생자치', '지역사회'];
+const NAV_ITEMS = ['전체', '핫이슈', '대학뉴스', '학술·문화', '오피니언', '기획특집', '학생자치', '지역사회'];
+
+// 온라인 기사는 'ONLINE' 태그, 신문 기사는 공통 카테고리 로직 사용
+function getTag(article) {
+  if (article.article_type === 'online') return { label: 'ONLINE', color: '#0f766e' };
+  return getCategoryTag(article);
+}
+function articlePath(article) {
+  return article.article_type === 'online' ? `/online-article/${article.id}` : `/article/${article.id}`;
+}
+function articleKey(article) {
+  return `${article.article_type || 'newspaper'}-${article.id}`;
+}
+function HotRank({ article }) {
+  if (!article.hot_rank) return null;
+  return (
+    <span style={{ fontSize: '11px', fontWeight: 900, color: '#c2410c' }}>
+      <i className="fas fa-fire" style={{ marginRight: '3px' }}></i>{article.hot_rank}위
+    </span>
+  );
+}
 
 // 카테고리 표시는 메인 페이지와 동일한 공통 로직 사용 (utils/category.js)
 
@@ -38,7 +59,7 @@ function formatDate(dt) {
 
 /* 히어로 카드 (최신 1건, 사진 있을 때) */
 function HeroCard({ article, onClick }) {
-  const cat   = getCategoryTag(article);
+  const cat   = getTag(article);
   const title = stripHtml(article.title);
   const sub   = stripHtml(article.subtitle);
   const body  = stripHtml(article.body);
@@ -58,7 +79,8 @@ function HeroCard({ article, onClick }) {
       <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
           <span style={{ background: cat.color, color: '#fff', fontSize: '10px', fontWeight: 900, padding: '4px 10px', letterSpacing: '1px', textTransform: 'uppercase' }}>{cat.label}</span>
-          <span style={{ fontSize: '12px', color: '#9ca3af' }}>{article.newspaper_title} · {formatDate(article.approved_at)}</span>
+          <HotRank article={article} />
+          <span style={{ fontSize: '12px', color: '#9ca3af' }}>{article.newspaper_title || '온라인 단독'} · {formatDate(article.approved_at)}</span>
         </div>
         <h2 style={{ fontSize: '26px', fontWeight: 900, color: '#111', lineHeight: 1.3, letterSpacing: '-0.5px', marginBottom: '14px' }}
           className="group-hover:text-[#003580] transition">
@@ -80,7 +102,7 @@ function HeroCard({ article, onClick }) {
 
 /* 가로형 리스트 카드 */
 function ListCard({ article, onClick, isLast }) {
-  const cat   = getCategoryTag(article);
+  const cat   = getTag(article);
   const title = stripHtml(article.title);
   const body  = stripHtml(article.body);
 
@@ -99,6 +121,7 @@ function ListCard({ article, onClick, isLast }) {
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
           <span style={{ background: cat.color, color: '#fff', fontSize: '9px', fontWeight: 900, padding: '2px 8px', letterSpacing: '0.8px', textTransform: 'uppercase', flexShrink: 0 }}>{cat.label}</span>
+          <HotRank article={article} />
           <span style={{ fontSize: '11px', color: '#9ca3af' }}>{article.newspaper_title}</span>
           <span style={{ fontSize: '11px', color: '#9ca3af' }}>{formatDate(article.approved_at)}</span>
         </div>
@@ -121,7 +144,7 @@ function ListCard({ article, onClick, isLast }) {
 
 /* 그리드 카드 (3열) */
 function GridCard({ article, onClick }) {
-  const cat   = getCategoryTag(article);
+  const cat   = getTag(article);
   const title = stripHtml(article.title);
   const body  = stripHtml(article.body);
 
@@ -178,9 +201,11 @@ function SectionPage() {
     setLoading(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     try {
-      const res = await axios.get(`${API}/newspapers/section/articles`, {
-        params: { section: decodedSection, page: p, limit: LIMIT },
-      });
+      const res = decodedSection === '핫이슈'
+        ? await axios.get(`${API}/articles/hot-issues`, { params: { page: p, limit: LIMIT } })
+        : await axios.get(`${API}/newspapers/section/articles`, {
+            params: { section: decodedSection, page: p, limit: LIMIT },
+          });
       setArticles(res.data.articles || []);
       setTotalPages(res.data.totalPages || 1);
       setTotal(res.data.total || 0);
@@ -263,7 +288,7 @@ function SectionPage() {
             {/* ① 히어로 카드 */}
             {hero && (
               <div style={{ marginBottom: '0' }}>
-                <HeroCard article={hero} onClick={() => navigate(`/article/${hero.id}`)} />
+                <HeroCard article={hero} onClick={() => navigate(articlePath(hero))} />
               </div>
             )}
 
@@ -275,7 +300,7 @@ function SectionPage() {
                 <div style={{ padding: '0 32px 0 0', borderRight: '1px solid #e5e7eb' }}>
                   <div style={{ paddingTop: '8px' }}>
                     {listCol.map((art, i) => (
-                      <ListCard key={art.id} article={art} onClick={() => navigate(`/article/${art.id}`)}
+                      <ListCard key={articleKey(art)} article={art} onClick={() => navigate(articlePath(art))}
                         isLast={i === listCol.length - 1 && gridCol.length === 0} />
                     ))}
                   </div>
@@ -288,8 +313,8 @@ function SectionPage() {
                   </p>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
                     {gridCol.map((art, i) => (
-                      <div key={art.id} style={{ borderBottom: i === gridCol.length - 1 ? 'none' : '1px solid #e5e7eb', paddingBottom: '14px', paddingTop: '14px' }}>
-                        <GridCard article={art} onClick={() => navigate(`/article/${art.id}`)} />
+                      <div key={articleKey(art)} style={{ borderBottom: i === gridCol.length - 1 ? 'none' : '1px solid #e5e7eb', paddingBottom: '14px', paddingTop: '14px' }}>
+                        <GridCard article={art} onClick={() => navigate(articlePath(art))} />
                       </div>
                     ))}
                   </div>

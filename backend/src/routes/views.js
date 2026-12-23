@@ -21,17 +21,17 @@ router.post('/:id/view', async (req, res) => {
   }
 
   try {
-    // 누적 방식: 단순 INSERT (article_views 테이블에는 view_count 컬럼이 없음)
-    await pool.query(
-      `INSERT INTO article_views (article_id, view_type) VALUES (?, 'view')`,
+    // article_type을 반드시 명시 (온라인 기사와 id가 겹쳐도 섞이지 않도록)
+    const [ins] = await pool.query(
+      `INSERT INTO article_views (article_id, article_type, view_type) VALUES (?, 'newspaper', 'view')`,
       [articleId]
     );
     // articles 테이블 캐시 업데이트
     await pool.query(
-      `UPDATE articles SET view_count = (SELECT COUNT(*) FROM article_views WHERE article_id = ? AND view_type = 'view') WHERE id = ?`,
+      `UPDATE articles SET view_count = (SELECT COUNT(*) FROM article_views WHERE article_id = ? AND article_type = 'newspaper' AND view_type = 'view') WHERE id = ?`,
       [articleId, articleId]
     );
-    res.json({ counted: true });
+    res.json({ counted: true, view_id: ins.insertId });
   } catch (err) {
     console.error('조회수 기록 에러:', err.message);
     res.json({ counted: false });
@@ -57,11 +57,8 @@ router.post('/:id/read-time', async (req, res) => {
   }
 
   try {
-    await pool.query(
-      `INSERT INTO article_read_times (article_id, seconds) VALUES (?, ?)`,
-      [articleId, Math.min(Math.round(seconds), 3600)]
-    );
-    res.json({ ok: true });
+    const ok = await recordReadTime(articleId, 'newspaper', req.body.view_id, seconds);
+    res.json({ ok });
   } catch (err) {
     console.error('체류시간 기록 에러:', err.message);
     res.json({ ok: false });
@@ -75,12 +72,12 @@ router.get('/:id/stats', authenticate, async (req, res) => {
   }
   try {
     const [[viewRow]] = await pool.query(
-      `SELECT COUNT(*) AS view_count FROM article_views WHERE article_id = ? AND view_type = 'view'`,
+      `SELECT COUNT(*) AS view_count FROM article_views WHERE article_id = ? AND article_type = 'newspaper' AND view_type = 'view'`,
       [req.params.id]
     );
     const [[timeRow]] = await pool.query(
       `SELECT COUNT(*) AS read_count, IFNULL(AVG(seconds),0) AS avg_seconds
-       FROM article_read_times WHERE article_id = ?`,
+       FROM article_read_times WHERE article_id = ? AND article_type = 'newspaper'`,
       [req.params.id]
     );
     const [[commentRow]] = await pool.query(
@@ -103,6 +100,28 @@ router.get('/:id/stats', authenticate, async (req, res) => {
   }
 });
 
+// ─── 체류시간 기록 공통 처리 (newspaper/online 공용) ───
+// 반드시 실제로 집계된 조회(view_id)에 연결된 경우에만 기록하며, 조회 1건당 1회만 허용.
+// → 조회수에 잡히지 않은 방문(기자/편집장, 중복 전송 등)의 체류시간이 점수에 섞이는 것을 방지
+async function recordReadTime(articleId, articleType, viewId, seconds) {
+  if (!viewId) return false;
+  const [[view]] = await pool.query(
+    `SELECT v.id FROM article_views v
+     WHERE v.id = ? AND v.article_id = ? AND v.article_type = ? AND v.view_type = 'view'
+       AND NOT EXISTS (SELECT 1 FROM article_read_times rt WHERE rt.view_id = v.id)`,
+    [viewId, articleId, articleType]
+  );
+  if (!view) return false;
+  await pool.query(
+    `INSERT INTO article_read_times (article_id, article_type, view_id, seconds) VALUES (?, ?, ?, ?)`,
+    [articleId, articleType, viewId, Math.min(Math.round(seconds), 3600)]
+  );
+  return true;
+}
+
+// 핫이슈 점수식 (조회수가 0이면 체류시간 점수도 0)
+const HOT_SCORE_SQL = `(IFNULL(v.cnt,0)*3 + IF(IFNULL(v.cnt,0) > 0, IFNULL(rt.avg_sec,0), 0)*2 + IFNULL(cm.cnt,0))`;
+
 // ─── 핫이슈 점수 산정에 사용되는 상세 수치 계산 (newspaper/online 공용) ───
 // 가중치: 조회수 x3, 평균 체류시간(초) x2, 댓글수 x1 (3:2:1 비율)
 async function computeHotStats(articleId, articleType) {
@@ -122,7 +141,7 @@ async function computeHotStats(articleId, articleType) {
   );
 
   const view7d    = Number(curr.view_7d) || 0;
-  const avgSec7d  = Math.round(Number(curr.avg_sec_7d) || 0);
+  const avgSec7d  = Number(curr.view_7d) > 0 ? Math.round(Number(curr.avg_sec_7d) || 0) : 0;
   const comment7d = Number(curr.comment_7d) || 0;
   const viewPrev7d = Number(prev.view_prev_7d) || 0;
 
@@ -147,7 +166,7 @@ async function computeHotStats(articleId, articleType) {
     FROM (
       SELECT
         a.id,
-        (IFNULL(v.cnt,0)*3 + IFNULL(rt.avg_sec,0)*2 + IFNULL(cm.cnt,0)) AS hot_score
+        ${HOT_SCORE_SQL} AS hot_score
       FROM articles a
       LEFT JOIN (SELECT article_id, COUNT(*) AS cnt FROM article_views WHERE view_type='view' AND article_type='newspaper' AND created_at >= NOW() - INTERVAL 7 DAY GROUP BY article_id) v ON v.article_id = a.id
       LEFT JOIN (SELECT article_id, AVG(seconds) AS avg_sec FROM article_read_times WHERE article_type='newspaper' AND created_at >= NOW() - INTERVAL 7 DAY GROUP BY article_id) rt ON rt.article_id = a.id
@@ -156,7 +175,7 @@ async function computeHotStats(articleId, articleType) {
       UNION ALL
       SELECT
         oa.id,
-        (IFNULL(v.cnt,0)*3 + IFNULL(rt.avg_sec,0)*2 + IFNULL(cm.cnt,0)) AS hot_score
+        ${HOT_SCORE_SQL} AS hot_score
       FROM online_articles oa
       LEFT JOIN (SELECT article_id, COUNT(*) AS cnt FROM article_views WHERE view_type='view' AND article_type='online' AND created_at >= NOW() - INTERVAL 7 DAY GROUP BY article_id) v ON v.article_id = oa.id
       LEFT JOIN (SELECT article_id, AVG(seconds) AS avg_sec FROM article_read_times WHERE article_type='online' AND created_at >= NOW() - INTERVAL 7 DAY GROUP BY article_id) rt ON rt.article_id = oa.id
@@ -186,15 +205,20 @@ async function computeHotStats(articleId, articleType) {
 router.get('/hot-issues', async (req, res) => {
   try {
     const limit = parseInt(req.query.limit) || 8;
+    // page 파라미터가 있으면 전체 기사를 핫이슈 순으로 페이지 단위 반환 (핫이슈 전체보기 페이지용)
+    const paged = req.query.page !== undefined;
+    const page  = Math.max(1, parseInt(req.query.page) || 1);
+    const limitSql = paged ? '' : 'LIMIT ?';
+    const limitParams = paged ? [] : [limit];
     const [rows] = await pool.query(`
       SELECT
         a.id, a.title, a.subtitle, a.body, a.photo1_url, a.reporter_name, a.approved_at,
         ns.section_key, ns.section_name, ns.page_number, ns.category,
         n.issue_number, n.title AS newspaper_title,
         IFNULL(v.cnt, 0)              AS view_count,
-        IFNULL(rt.avg_sec, 0)         AS avg_read_sec,
+        IF(IFNULL(v.cnt, 0) > 0, IFNULL(rt.avg_sec, 0), 0) AS avg_read_sec,
         IFNULL(cm.cnt, 0)             AS comment_count,
-        (IFNULL(v.cnt, 0) * 3 + IFNULL(rt.avg_sec, 0) * 2 + IFNULL(cm.cnt, 0)) AS hot_score,
+        ${HOT_SCORE_SQL} AS hot_score,
         'newspaper'                   AS article_type
       FROM articles a
       JOIN newspaper_sections ns ON a.section_id = ns.id
@@ -202,13 +226,13 @@ router.get('/hot-issues', async (req, res) => {
       LEFT JOIN (
         SELECT article_id, COUNT(*) AS cnt
         FROM article_views
-        WHERE view_type = 'view' AND created_at >= NOW() - INTERVAL 7 DAY
+        WHERE view_type = 'view' AND article_type = 'newspaper' AND created_at >= NOW() - INTERVAL 7 DAY
         GROUP BY article_id
       ) v  ON v.article_id = a.id
       LEFT JOIN (
         SELECT article_id, AVG(seconds) AS avg_sec
         FROM article_read_times
-        WHERE created_at >= NOW() - INTERVAL 7 DAY
+        WHERE article_type = 'newspaper' AND created_at >= NOW() - INTERVAL 7 DAY
         GROUP BY article_id
       ) rt ON rt.article_id = a.id
       LEFT JOIN (
@@ -220,8 +244,8 @@ router.get('/hot-issues', async (req, res) => {
       ) cm ON cm.article_id = a.id
       WHERE a.status = 'approved'
       ORDER BY hot_score DESC, a.approved_at DESC
-      LIMIT ?
-    `, [limit]);
+      ${limitSql}
+    `, limitParams);
 
     // 온라인 기사도 합산
     const [oRows] = await pool.query(`
@@ -230,9 +254,9 @@ router.get('/hot-issues', async (req, res) => {
         NULL AS section_key, '온라인' AS section_name, NULL AS page_number, NULL AS category,
         NULL AS issue_number, NULL AS newspaper_title,
         IFNULL(v.cnt, 0)             AS view_count,
-        IFNULL(rt.avg_sec, 0)        AS avg_read_sec,
+        IF(IFNULL(v.cnt, 0) > 0, IFNULL(rt.avg_sec, 0), 0) AS avg_read_sec,
         IFNULL(cm.cnt, 0)            AS comment_count,
-        (IFNULL(v.cnt, 0) * 3 + IFNULL(rt.avg_sec, 0) * 2 + IFNULL(cm.cnt, 0)) AS hot_score,
+        ${HOT_SCORE_SQL} AS hot_score,
         'online'                     AS article_type
       FROM online_articles oa
       LEFT JOIN (
@@ -255,13 +279,23 @@ router.get('/hot-issues', async (req, res) => {
         GROUP BY article_id
       ) cm ON cm.article_id = oa.id
       WHERE oa.status = 'approved'
-      ORDER BY hot_score DESC
-      LIMIT ?
-    `, [limit]);
+      ORDER BY hot_score DESC, oa.approved_at DESC
+      ${limitSql}
+    `, limitParams);
 
-    const combined = [...rows, ...oRows]
-      .sort((a, b) => b.hot_score - a.hot_score)
-      .slice(0, limit);
+    const sortedAll = [...rows, ...oRows].sort((a, b) =>
+      (b.hot_score - a.hot_score) || (new Date(b.approved_at) - new Date(a.approved_at))
+    );
+
+    if (paged) {
+      const total = sortedAll.length;
+      const start = (page - 1) * limit;
+      const articles = sortedAll.slice(start, start + limit)
+        .map((a, i) => ({ ...a, hot_rank: start + i + 1 }));
+      return res.json({ articles, total, page, totalPages: Math.max(1, Math.ceil(total / limit)) });
+    }
+
+    const combined = sortedAll.slice(0, limit);
 
     res.json({ articles: combined });
   } catch (err) {
@@ -272,3 +306,4 @@ router.get('/hot-issues', async (req, res) => {
 
 module.exports = router;
 module.exports.computeHotStats = computeHotStats;
+module.exports.recordReadTime = recordReadTime;

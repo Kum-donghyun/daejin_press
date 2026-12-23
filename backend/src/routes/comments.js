@@ -42,6 +42,9 @@ router.post('/', authenticate, async (req, res) => {
   if (!article_id || !body?.trim()) {
     return res.status(400).json({ message: '내용을 입력해주세요.' });
   }
+  if (!['newspaper', 'online'].includes(article_type)) {
+    return res.status(400).json({ message: '잘못된 기사 유형입니다.' });
+  }
 
   const u = req.user;
   // 일반 독자는 실명 인증 필요

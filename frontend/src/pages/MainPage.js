@@ -52,7 +52,7 @@ function stripHtml(html) {
 }
 
 /* ── 섹션 구분선 ─────────────────────────────────────────────────────────── */
-function SectionDivider({ title, action, onActionClick, expanded }) {
+function SectionDivider({ title, action, onActionClick, onNavigate, expanded }) {
   return (
     <div className="section-divider">
       <div className="section-divider-bar"></div>
@@ -64,7 +64,7 @@ function SectionDivider({ title, action, onActionClick, expanded }) {
             {action} <i className={`fas fa-chevron-${expanded ? 'up' : 'down'}`} style={{ fontSize: '10px', marginLeft: '4px' }}></i>
           </button>
         ) : (
-          <button className="section-divider-action">{action} →</button>
+          <button className="section-divider-action" onClick={onNavigate}>{action} →</button>
         )
       )}
     </div>
@@ -351,7 +351,7 @@ function MainPage() {
             ════════════════════════════════════ */}
             {hotIssues.length > 0 && (
               <>
-                <SectionDivider title="🔥 대진대 핫이슈" action="전체보기" />
+                <SectionDivider title="🔥 대진대 핫이슈" action="전체보기" onNavigate={() => navigate(`/section/${encodeURIComponent('핫이슈')}`)} />
                 <div className="editorial-news-grid">
                   {hotIssues.slice(0, 4).map(art => {
                     const isOnline = art.article_type === 'online';

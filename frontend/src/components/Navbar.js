@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import AuthModal from './AuthModal';
 import UserMenu from './UserMenu';
 
-const NAV_ITEMS = ['전체', '대학뉴스', '학술·문화', '오피니언', '기획특집', '학생자치', '지역사회'];
+const NAV_ITEMS = ['전체', '핫이슈', '대학뉴스', '학술·문화', '오피니언', '기획특집', '학생자치', '지역사회'];
 
 function Navbar() {
   const { isLoggedIn } = useAuth();

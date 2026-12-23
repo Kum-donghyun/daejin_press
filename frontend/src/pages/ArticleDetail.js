@@ -79,6 +79,7 @@ export default function ArticleDetail() {
 
   const enterTime    = useRef(Date.now());
   const sentReadTime = useRef(false);
+  const viewIdRef    = useRef(null);
 
   /* ── 기사 불러오기 ── */
   const fetchArticle = useCallback(() => {
@@ -86,6 +87,7 @@ export default function ArticleDetail() {
     setNotFound(false);
     enterTime.current  = Date.now();
     sentReadTime.current = false;
+    viewIdRef.current    = null;
     axios.get(`${API}/articles/${articleId}/public`)
       .then(res => {
         const a = res.data.article;
@@ -105,7 +107,7 @@ export default function ArticleDetail() {
         const token = localStorage.getItem('dju_token');
         axios.post(`${API}/articles/${articleId}/view`, {}, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
-        }).catch(() => {});
+        }).then(r => { viewIdRef.current = r.data?.view_id || null; }).catch(() => {});
       })
       .catch(err => {
         console.error('기사 조회 실패:', err.response?.status, err.response?.data || err.message);
@@ -122,15 +124,16 @@ export default function ArticleDetail() {
     if (sentReadTime.current) return;
     sentReadTime.current = true;
     const seconds = (Date.now() - enterTime.current) / 1000;
-    if (seconds >= 3) {
+    if (seconds >= 3 && viewIdRef.current) {
       // sendBeacon은 커스텀 헤더를 지원하지 않으므로 토큰을 쿼리스트링으로 전달 (기자/편집장 제외 판별용)
       const token = localStorage.getItem('dju_token');
       const url  = `${API}/articles/${articleId}/read-time` + (token ? `?token=${encodeURIComponent(token)}` : '');
-      const data = JSON.stringify({ seconds });
+      const payload = { seconds, view_id: viewIdRef.current };
+      const data = JSON.stringify(payload);
       if (navigator.sendBeacon) {
         navigator.sendBeacon(url, new Blob([data], { type: 'application/json' }));
       } else {
-        axios.post(url, { seconds }).catch(() => {});
+        axios.post(url, payload).catch(() => {});
       }
     }
   }, [articleId]);

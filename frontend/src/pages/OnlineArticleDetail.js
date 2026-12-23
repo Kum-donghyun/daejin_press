@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import axios from 'axios';
+import CommentSection from '../components/CommentSection';
 
 const API     = '/api';
 const BACKEND = '';
@@ -67,12 +68,14 @@ export default function OnlineArticleDetail() {
 
   const enterTime    = useRef(Date.now());
   const sentReadTime = useRef(false);
+  const viewIdRef    = useRef(null);
 
   const fetchArticle = useCallback(() => {
     setLoading(true);
     setNotFound(false);
     enterTime.current  = Date.now();
     sentReadTime.current = false;
+    viewIdRef.current    = null;
     axios.get(`${API}/online-articles/public/${articleId}`)
       .then(res => {
         const a = res.data.article;
@@ -91,7 +94,7 @@ export default function OnlineArticleDetail() {
         // 조회수 기록 (기자/편집장 제외)
         axios.post(`${API}/online-articles/${articleId}/view`, {}, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
-        }).catch(() => {});
+        }).then(r => { viewIdRef.current = r.data?.view_id || null; }).catch(() => {});
       })
       .catch(err => {
         console.error('온라인 기사 조회 실패:', err.response?.status, err.response?.data || err.message);
@@ -108,15 +111,16 @@ export default function OnlineArticleDetail() {
     if (sentReadTime.current) return;
     sentReadTime.current = true;
     const seconds = (Date.now() - enterTime.current) / 1000;
-    if (seconds >= 3) {
+    if (seconds >= 3 && viewIdRef.current) {
       // sendBeacon은 커스텀 헤더를 지원하지 않으므로 토큰을 쿼리스트링으로 전달 (기자/편집장 제외 판별용)
       const token = localStorage.getItem('dju_token');
       const url  = `${API}/online-articles/${articleId}/read-time` + (token ? `?token=${encodeURIComponent(token)}` : '');
-      const data = JSON.stringify({ seconds });
+      const payload = { seconds, view_id: viewIdRef.current };
+      const data = JSON.stringify(payload);
       if (navigator.sendBeacon) {
         navigator.sendBeacon(url, new Blob([data], { type: 'application/json' }));
       } else {
-        axios.post(url, { seconds }).catch(() => {});
+        axios.post(url, payload).catch(() => {});
       }
     }
   }, [articleId]);
@@ -401,6 +405,11 @@ export default function OnlineArticleDetail() {
           )}
         </div>
       </article>
+
+      {/* ── 댓글 섹션 ── */}
+      <div style={{ maxWidth: '820px', margin: '0 auto', padding: '0 24px 60px' }}>
+        <CommentSection articleId={articleId} articleType="online" />
+      </div>
     </div>
   );
 }

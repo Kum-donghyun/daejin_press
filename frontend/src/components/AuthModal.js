@@ -117,13 +117,11 @@ function AuthModal({ onClose }) {
               ) : '로그인'}
             </button>
 
-            {/* 테스트 계정 안내 */}
+            {/* 계정 설정 안내 */}
             <div className="mt-4 p-3 bg-blue-50 rounded-xl">
-              <p className="text-xs font-semibold text-blue-700 mb-2">테스트 계정</p>
+              <p className="text-xs font-semibold text-blue-700 mb-2">계정 설정 안내</p>
               <div className="space-y-1 text-xs text-blue-600">
-                <p>관리자: </p>
-                <p>기 자: </p>
-                <p>독 자: (본인 학번 또는 교번)@daejin.ac.kr / 자유 비밀번호 설정</p>
+                <p>(본인 학번 또는 교번)@daejin.ac.kr / 자유 비밀번호 설정</p>
               </div>
             </div>
           </form>

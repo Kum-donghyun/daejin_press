@@ -48,20 +48,32 @@ export default function ArticleStatsPanel({ scope = 'reporter' }) {
   const fetchArticles = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await axios.get(`${API}/articles/my/assigned`, { headers: h });
-      const list = (res.data.articles || []).filter(a => a.article_status === 'approved');
+      const [npRes, onRes] = await Promise.allSettled([
+        axios.get(`${API}/articles/my/assigned`, { headers: h }),
+        axios.get(`${API}/online-articles/stats/list`, { headers: h }),
+      ]);
+      const npList = (npRes.status === 'fulfilled' ? npRes.value.data.articles || [] : [])
+        .filter(a => a.article_status === 'approved')
+        .map(a => ({ ...a, type: 'newspaper', key: `newspaper-${a.article_id}`,
+          meta: `제${a.issue_number}호 · ${a.section_name}`, link: `/article/${a.article_id}`,
+          statsUrl: `${API}/articles/${a.article_id}/stats` }));
+      const onList = (onRes.status === 'fulfilled' ? onRes.value.data.articles || [] : [])
+        .map(a => ({ article_id: a.id, article_title: a.title, type: 'online', key: `online-${a.id}`,
+          meta: '온라인 기사', link: `/online-article/${a.id}`,
+          statsUrl: `${API}/online-articles/${a.id}/stats` }));
+      const list = [...npList, ...onList];
       setArticles(list);
 
       // 통계 일괄 로드
       const results = await Promise.allSettled(
         list.map(a =>
-          axios.get(`${API}/articles/${a.article_id}/stats`, { headers: h })
-            .then(r => ({ id: a.article_id, ...r.data }))
+          axios.get(a.statsUrl, { headers: h })
+            .then(r => ({ key: a.key, ...r.data }))
         )
       );
       const map = {};
       results.forEach(r => {
-        if (r.status === 'fulfilled') map[r.value.id] = r.value;
+        if (r.status === 'fulfilled') map[r.value.key] = r.value;
       });
       setStatsMap(map);
     } catch {
@@ -79,8 +91,8 @@ export default function ArticleStatsPanel({ scope = 'reporter' }) {
   };
 
   const sorted = [...articles].sort((a, b) => {
-    const sa = statsMap[a.article_id] || {};
-    const sb = statsMap[b.article_id] || {};
+    const sa = statsMap[a.key] || {};
+    const sb = statsMap[b.key] || {};
     return getSortValue(sb, sort) - getSortValue(sa, sort);
   });
 
@@ -89,7 +101,7 @@ export default function ArticleStatsPanel({ scope = 'reporter' }) {
   const maxComment = Math.max(1, ...Object.values(statsMap).map(s => s.comment_count || 0));
   const maxHotScore = Math.max(1, ...Object.values(statsMap).map(s => s.hot_issue?.hot_score || 0));
 
-  const selStats = selected ? (statsMap[selected.article_id] || {}) : null;
+  const selStats = selected ? (statsMap[selected.key] || {}) : null;
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: selected ? '1fr 340px' : '1fr', gap: '20px', alignItems: 'start' }}>
@@ -121,10 +133,10 @@ export default function ArticleStatsPanel({ scope = 'reporter' }) {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {sorted.map((art, idx) => {
-              const st = statsMap[art.article_id] || {};
-              const isSelected = selected?.article_id === art.article_id;
+              const st = statsMap[art.key] || {};
+              const isSelected = selected?.key === art.key;
               return (
-                <div key={art.article_id}
+                <div key={art.key}
                   onClick={() => setSelected(isSelected ? null : art)}
                   style={{ background: '#fff', border: `1.5px solid ${isSelected ? '#003580' : '#f3f4f6'}`, borderRadius: '10px', padding: '14px 18px', cursor: 'pointer', transition: 'border-color 0.15s' }}
                   onMouseEnter={e => { if (!isSelected) e.currentTarget.style.borderColor = '#bfdbfe'; }}
@@ -136,7 +148,7 @@ export default function ArticleStatsPanel({ scope = 'reporter' }) {
                       {art.article_title || '(제목 없음)'}
                     </p>
                     <span style={{ fontSize: '11px', color: '#9ca3af', flexShrink: 0 }}>
-                      제{art.issue_number}호 · {art.section_name}
+                      {art.meta}
                     </span>
                   </div>
 
@@ -191,7 +203,7 @@ export default function ArticleStatsPanel({ scope = 'reporter' }) {
           </div>
 
           <p style={{ fontSize: '12px', color: '#9ca3af', marginBottom: '20px' }}>
-            제{selected.issue_number}호 · {selected.section_name}
+            {selected.meta}
           </p>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '20px' }}>
@@ -221,7 +233,7 @@ export default function ArticleStatsPanel({ scope = 'reporter' }) {
             <HotIssueBreakdown hot={selStats.hot_issue} />
           )}
 
-          <a href={`/article/${selected.article_id}`} target="_blank" rel="noopener noreferrer"
+          <a href={selected.link} target="_blank" rel="noopener noreferrer"
             style={{ display: 'block', marginTop: '16px', textAlign: 'center', padding: '10px', background: '#003580', color: '#fff', borderRadius: '8px', textDecoration: 'none', fontSize: '13px', fontWeight: 700 }}>
             <i className="fas fa-external-link-alt" style={{ marginRight: '6px' }}></i>기사 보기
           </a>

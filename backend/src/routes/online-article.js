@@ -3,7 +3,7 @@ const multer  = require('multer');
 const path    = require('path');
 const pool    = require('../config/db');
 const { authenticate, authorize } = require('../middleware/auth');
-const { computeHotStats } = require('./views');
+const { computeHotStats, recordReadTime } = require('./views');
 
 const router = express.Router();
 
@@ -75,11 +75,11 @@ router.post('/:id/view', async (req, res) => {
   }
 
   try {
-    await pool.query(
+    const [ins] = await pool.query(
       `INSERT INTO article_views (article_id, article_type, view_type) VALUES (?, 'online', 'view')`,
       [articleId]
     );
-    res.json({ counted: true });
+    res.json({ counted: true, view_id: ins.insertId });
   } catch (err) {
     console.error('온라인 기사 조회수 기록 에러:', err.message);
     res.json({ counted: false });
@@ -105,11 +105,8 @@ router.post('/:id/read-time', async (req, res) => {
   }
 
   try {
-    await pool.query(
-      `INSERT INTO article_read_times (article_id, article_type, seconds) VALUES (?, 'online', ?)`,
-      [articleId, Math.min(Math.round(seconds), 3600)]
-    );
-    res.json({ ok: true });
+    const ok = await recordReadTime(articleId, 'online', req.body.view_id, seconds);
+    res.json({ ok });
   } catch (err) {
     console.error('온라인 기사 체류시간 기록 에러:', err.message);
     res.json({ ok: false });
@@ -150,11 +147,28 @@ router.get('/:id/stats', authenticate, async (req, res) => {
 
 // ── 인증 필요 라우트 ─────────────────────────────────────────
 
+// 통계용 승인된 온라인 기사 목록 (편집장: 전체 / 기자: 본인)
+router.get('/stats/list', authenticate, authorize('reporter', 'admin'), async (req, res) => {
+  try {
+    const isAdmin = req.user.role === 'admin';
+    const [rows] = await pool.query(
+      `SELECT id, title, reporter_name, approved_at FROM online_articles
+       WHERE status = 'approved' ${isAdmin ? '' : 'AND reporter_id = ?'}
+       ORDER BY approved_at DESC`,
+      isAdmin ? [] : [req.user.id]
+    );
+    res.json({ articles: rows });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: '서버 오류' });
+  }
+});
+
 // 내 온라인 기사 목록 (기자/admin)
 router.get('/my', authenticate, async (req, res) => {
   try {
     const [rows] = await pool.query(
-      `SELECT id, title, status, admin_note, created_at, updated_at
+      `SELECT id, title, status, admin_note, approved_at, created_at, updated_at
        FROM online_articles WHERE reporter_id = ? ORDER BY updated_at DESC`,
       [req.user.id]
     );
