@@ -140,21 +140,38 @@ function ApplyForm({ onSuccess, accentColor }) {
 // ─────────────────────────────────────────
 function ReportForm({ onSuccess, accentColor }) {
   const [form, setForm] = useState({ name: '', phone: '', email: '', subject: '', body: '' });
+  const [images, setImages] = useState([]); // { file, url }
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const set = k => e => setForm(p => ({ ...p, [k]: e.target.value }));
+
+  const addImages = e => {
+    const picked = Array.from(e.target.files || []);
+    e.target.value = '';
+    setError('');
+    const tooBig = picked.find(f => f.size > 10 * 1024 * 1024);
+    if (tooBig) { setError(`'${tooBig.name}' 파일이 10MB를 넘습니다.`); return; }
+    setImages(prev => {
+      const next = [...prev, ...picked.map(file => ({ file, url: URL.createObjectURL(file) }))];
+      if (next.length > 5) setError('이미지는 최대 5장까지 첨부할 수 있습니다.');
+      return next.slice(0, 5);
+    });
+  };
+  const removeImage = idx => setImages(prev => {
+    URL.revokeObjectURL(prev[idx].url);
+    return prev.filter((_, i) => i !== idx);
+  });
 
   const handleSubmit = async e => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      const res = await fetch('/api/contact/report', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
-      });
+      const fd = new FormData();
+      Object.entries(form).forEach(([k, v]) => fd.append(k, v));
+      images.forEach(img => fd.append('images', img.file));
+      const res = await fetch('/api/contact/report', { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message);
       onSuccess(data.message);
@@ -191,6 +208,25 @@ function ReportForm({ onSuccess, accentColor }) {
           placeholder="제보 내용을 상세히 작성해 주세요. 관련 자료나 출처가 있다면 함께 기재해 주시면 취재에 도움이 됩니다."
           required
         />
+      </Field>
+      <Field label={`사진·이미지 첨부 (선택, 최대 5장 · 장당 10MB)`}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+          {images.map((img, i) => (
+            <div key={img.url} style={{ position: 'relative', width: '96px', height: '96px', borderRadius: '6px', overflow: 'hidden', border: '1px solid #e5e7eb' }}>
+              <img src={img.url} alt={`첨부 ${i + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <button type="button" onClick={() => removeImage(i)} aria-label="첨부 삭제"
+                style={{ position: 'absolute', top: '4px', right: '4px', width: '22px', height: '22px', borderRadius: '50%', border: 'none', background: 'rgba(0,0,0,0.6)', color: '#fff', fontSize: '11px', cursor: 'pointer' }}>✕</button>
+            </div>
+          ))}
+          {images.length < 5 && (
+            <label style={{ width: '96px', height: '96px', border: '1.5px dashed #d1d5db', borderRadius: '6px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px', color: '#9ca3af', fontSize: '12px', cursor: 'pointer' }}>
+              <i className="fas fa-camera" style={{ fontSize: '18px' }}></i>
+              사진 추가
+              <input type="file" accept="image/*" multiple onChange={addImages} style={{ display: 'none' }} />
+            </label>
+          )}
+        </div>
+        <p style={{ fontSize: '12px', color: '#9ca3af', marginTop: '6px' }}>사진 속 얼굴·개인정보는 보도 시 보호 처리됩니다.</p>
       </Field>
       {error && <p style={{ color: '#d32f2f', fontSize: '13px', marginBottom: '16px' }}>{error}</p>}
       <button

@@ -5,6 +5,7 @@ import axios from 'axios';
 import TickerManager from '../components/TickerManager';
 import ArticleStatsPanel from '../components/ArticleStatsPanel';
 import PasswordResetManager from '../components/PasswordResetManager';
+import ReaderSubmissionManager from '../components/ReaderSubmissionManager';
 
 const API = '/api';
 
@@ -23,6 +24,11 @@ function AdminPanel() {
   const fetchResetPending = () => {
     axios.get('/api/account/admin/password-resets/pending-count', { headers: { Authorization: `Bearer ${localStorage.getItem('dju_token')}` } })
       .then(r => setResetPending(r.data.count || 0)).catch(() => {});
+  };
+  const [submissionPending, setSubmissionPending] = useState(0);
+  const fetchSubmissionPending = () => {
+    axios.get('/api/reader-submissions/admin/pending-count', { headers: { Authorization: `Bearer ${localStorage.getItem('dju_token')}` } })
+      .then(r => setSubmissionPending(r.data.count || 0)).catch(() => {});
   };
 
   // 신문 호수
@@ -66,6 +72,7 @@ function AdminPanel() {
     fetchNewspapers();
     fetchPendingCounts();
     fetchResetPending();
+    fetchSubmissionPending();
   }, [user, navigate]);
 
   useEffect(() => {
@@ -270,6 +277,7 @@ function AdminPanel() {
   const TABS = [
     { key: 'newspapers',        label: '신문 호수 관리',    icon: 'fas fa-newspaper' },
     { key: 'online-confirms',   label: '온라인 기사 컨펀',  icon: 'fas fa-globe',      badge: onlinePending },
+    { key: 'reader-submissions', label: '독자 투고 컨펌', icon: 'fas fa-feather-alt', badge: submissionPending },
     { key: 'ticker',            label: '24h DJU 속보',     icon: 'fas fa-bolt' },
     { key: 'video-news',        label: '영상 뉴스 관리',    icon: 'fab fa-youtube' },
     { key: 'position-requests', label: '직책 신청 관리',    icon: 'fas fa-user-check', badge: pendingCount },
@@ -660,6 +668,23 @@ function AdminPanel() {
                         <div><span style={{ color: '#9ca3af', width: '70px', display: 'inline-block' }}>접수일</span><span style={{ color: '#111827' }}>{new Date(c.created_at).toLocaleString('ko-KR')}</span></div>
                       </div>
                       <div style={{ fontSize: '14px', color: '#374151', lineHeight: 1.8, whiteSpace: 'pre-wrap', borderTop: '1px solid #f3f4f6', paddingTop: '16px' }}>{c.body}</div>
+                      {(() => {
+                        let files = [];
+                        try { files = c.attachments ? JSON.parse(c.attachments) : []; } catch {}
+                        if (!files.length) return null;
+                        return (
+                          <div style={{ marginTop: '16px' }}>
+                            <p style={{ fontSize: '12px', fontWeight: 700, color: '#6b7280', marginBottom: '8px' }}><i className="fas fa-paperclip" style={{ marginRight: '5px' }}></i>첨부 이미지 {files.length}장</p>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                              {files.map(u => (
+                                <a key={u} href={u} target="_blank" rel="noopener noreferrer">
+                                  <img src={u} alt="첨부" style={{ width: '100%', height: '80px', objectFit: 'cover', borderRadius: '6px', border: '1px solid #e5e7eb' }} />
+                                </a>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
                       <div style={{ marginTop: '20px', display: 'flex', gap: '8px' }}>
                         {c.email && <a href={`mailto:${c.email}`} style={{ flex: 1, textAlign: 'center', padding: '10px', background: '#003580', color: '#fff', borderRadius: '8px', textDecoration: 'none', fontSize: '13px', fontWeight: 700 }}><i className="fas fa-envelope" style={{ marginRight: '6px' }}></i>이메일 답장</a>}
                         {c.phone  && <a href={`tel:${c.phone}`}  style={{ flex: 1, textAlign: 'center', padding: '10px', background: '#16a34a', color: '#fff', borderRadius: '8px', textDecoration: 'none', fontSize: '13px', fontWeight: 700 }}><i className="fas fa-phone" style={{ marginRight: '6px' }}></i>전화</a>}
@@ -678,6 +703,7 @@ function AdminPanel() {
 
       {/* ─────── 비밀번호 재설정 요청 탭 ─────── */}
       {tab === 'password-resets' && <PasswordResetManager onChange={fetchResetPending} />}
+      {tab === 'reader-submissions' && <ReaderSubmissionManager onChange={fetchSubmissionPending} />}
 
       {/* ─────── 실명 인증 승인 탭 ─────── */}
       {tab === 'verified' && (() => {

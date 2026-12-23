@@ -248,9 +248,9 @@ export default function OnlineArticleDetail() {
         {/* ── 카테고리 배지 ── */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '18px' }}>
           <span style={{ display: 'inline-block', background: '#003580', color: '#fff', fontSize: '11px', fontWeight: 900, padding: '4px 12px', letterSpacing: '1px', textTransform: 'uppercase' }}>
-            ONLINE
+            {article.source === 'reader' ? '독자 투고' : 'ONLINE'}
           </span>
-          <span style={{ fontSize: '12px', color: '#9ca3af' }}>온라인 단독</span>
+          <span style={{ fontSize: '12px', color: '#9ca3af' }}>{article.source === 'reader' ? (article.issue_label || '온라인 외부원고') : '온라인 단독'}</span>
         </div>
 
         {/* ── 제목 ── */}
@@ -294,10 +294,13 @@ export default function OnlineArticleDetail() {
                 {article.reporter_name && (
                   <span style={{ fontWeight: 700, color: '#111' }}>
                     <i className="fas fa-pencil-alt" style={{ marginRight: '5px', color: '#003580' }}></i>
-                    {article.reporter_name} 기자
+                    {article.source === 'reader'
+                      ? `${article.reporter_name}${article.contributor_info ? ` (${article.contributor_info})` : ''} 독자`
+                      : `${article.reporter_name} 기자`}
                   </span>
                 )}
                 <span><i className="far fa-calendar" style={{ marginRight: '5px' }}></i>{formatDate(article.approved_at)}</span>
+                <span><i className="far fa-eye" style={{ marginRight: '5px' }}></i>조회 {Number(article.view_count || 0).toLocaleString()}</span>
                 {article.revised_at && (
                   <span style={{ color: '#d32f2f' }}>
                     <i className="fas fa-edit" style={{ marginRight: '4px' }}></i>

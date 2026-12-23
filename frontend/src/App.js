@@ -18,6 +18,7 @@ import SearchPage from './pages/SearchPage';
 import IssueListPage from './pages/IssueListPage';
 import IssueViewPage from './pages/IssueViewPage';
 import Toast from './components/Toast';
+import ContributePage from './pages/ContributePage';
 
 function App() {
   return (
@@ -28,6 +29,7 @@ function App() {
           <QuickMenu />
           <Routes>
             <Route path="/" element={<MainPage />} />
+            <Route path="/contribute" element={<ContributePage />} />
             <Route path="/admin" element={<AdminPanel />} />
             <Route path="/admin/create-newspaper" element={<CreateNewspaper />} />
             <Route path="/admin/newspaper/:id" element={<NewspaperDetail mode="admin" />} />

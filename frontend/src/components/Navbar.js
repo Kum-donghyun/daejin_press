@@ -45,7 +45,7 @@ function Navbar() {
               onMouseLeave={e => e.currentTarget.style.color = 'rgba(191,219,254,0.85)'}
             ><i className="fab fa-youtube"></i></a>
             <span className="util-bar-optional" style={{ color: 'rgba(59,130,246,0.5)' }}>|</span>
-            <a href="#" className="util-bar-optional" style={{ color: 'rgba(191,219,254,0.85)', transition: 'color 0.15s', letterSpacing: '0.5px' }}
+            <a href="#" className="util-bar-optional" onClick={e => { e.preventDefault(); navigate('/contribute'); }} style={{ color: 'rgba(191,219,254,0.85)', transition: 'color 0.15s', letterSpacing: '0.5px' }}
               onMouseEnter={e => e.currentTarget.style.color = '#fff'}
               onMouseLeave={e => e.currentTarget.style.color = 'rgba(191,219,254,0.85)'}
             >독자 투고</a>

@@ -48,7 +48,9 @@ router.get('/public', async (req, res) => {
 router.get('/public/:id', async (req, res) => {
   try {
     const [[article]] = await pool.query(
-      `SELECT * FROM online_articles WHERE id = ? AND status = 'approved'`,
+      `SELECT oa.*,
+        (SELECT COUNT(*) FROM article_views v WHERE v.article_id = oa.id AND v.article_type = 'online' AND v.view_type = 'view') AS view_count
+       FROM online_articles oa WHERE oa.id = ? AND oa.status = 'approved'`,
       [req.params.id]
     );
     if (!article) return res.status(404).json({ message: '기사를 찾을 수 없습니다.' });

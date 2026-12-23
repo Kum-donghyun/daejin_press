@@ -16,6 +16,7 @@ const SERVICE_ITEMS = [
   { label: '지면 보기', icon: 'fas fa-newspaper',  path: '/issues' },
   { label: '기자 지원', icon: 'fas fa-pen-nib',   path: '/contact/apply' },
   { label: '제보하기',  icon: 'fas fa-bullhorn',  path: '/contact/report' },
+  { label: '독자 투고', icon: 'fas fa-feather-alt', path: '/contribute' },
   { label: '광고 문의', icon: 'fas fa-briefcase', path: '/contact/advertise' },
   { label: '기사 검색', icon: 'fas fa-search',    path: '/search' },
 ];

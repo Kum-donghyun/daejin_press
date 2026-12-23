@@ -75,7 +75,7 @@ function Footer() {
                 { label: '기자 지원', path: '/contact/apply' },
                 { label: '제보하기', path: '/contact/report' },
                 { label: '광고 문의', path: '/contact/advertise' },
-                { label: '독자 투고', href: '#' },
+                { label: '독자 투고', path: '/contribute' },
               ].map(item => (
                 <li key={item.label}>
                   <a

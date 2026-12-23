@@ -17,6 +17,7 @@ const viewsRoutes     = require('./routes/views');
 const commentsRoutes  = require('./routes/comments');
 const verifiedRoutes  = require('./routes/verified');
 const accountRoutes   = require('./routes/account');
+const readerSubmissionRoutes = require('./routes/reader-submission');
 const pool = require('./config/db');
 
 const app = express();
@@ -355,6 +356,47 @@ if (!fs.existsSync(uploadsDir)) {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
     console.log('✅ password_resets 테이블 확인/생성 완료');
   } catch(e) { console.error('❌ password_resets:', e.message); }
+
+  // reader_submissions 테이블 (독자 투고 — 검토 대기 원고만 보관, 승인/반려 시 삭제)
+  try {
+    await pool.query(`CREATE TABLE IF NOT EXISTS reader_submissions (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      name VARCHAR(100) NOT NULL,
+      department VARCHAR(200) NOT NULL,
+      id_number VARCHAR(30) NOT NULL,
+      verified_type ENUM('student','professor','staff') DEFAULT NULL,
+      title VARCHAR(300) NOT NULL,
+      subtitle VARCHAR(300) DEFAULT NULL,
+      body TEXT NOT NULL,
+      volume DECIMAL(4,1) NOT NULL,
+      photo1_url VARCHAR(500) DEFAULT NULL,
+      caption1 TEXT DEFAULT NULL,
+      photo2_url VARCHAR(500) DEFAULT NULL,
+      caption2 TEXT DEFAULT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      INDEX idx_user (user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    console.log('✅ reader_submissions 테이블 확인/생성 완료');
+  } catch(e) { console.error('❌ reader_submissions:', e.message); }
+
+  // online_articles: 독자 투고 발행 정보 컬럼 / contact_submissions: 제보 첨부 이미지
+  const extraCols = [
+    { table: 'online_articles', name: 'source',           sql: `ALTER TABLE online_articles ADD COLUMN source ENUM('reporter','reader') NOT NULL DEFAULT 'reporter'` },
+    { table: 'online_articles', name: 'contributor_info', sql: `ALTER TABLE online_articles ADD COLUMN contributor_info VARCHAR(200) DEFAULT NULL COMMENT '투고자 학과/부서'` },
+    { table: 'online_articles', name: 'issue_label',      sql: `ALTER TABLE online_articles ADD COLUMN issue_label VARCHAR(100) DEFAULT NULL COMMENT '예: 제362호 4면 칼럼'` },
+    { table: 'online_articles', name: 'newspaper_id',     sql: `ALTER TABLE online_articles ADD COLUMN newspaper_id INT DEFAULT NULL` },
+    { table: 'online_articles', name: 'publish_priority', sql: `ALTER TABLE online_articles ADD COLUMN publish_priority TINYINT DEFAULT NULL` },
+    { table: 'online_articles', name: 'publish_reason',   sql: `ALTER TABLE online_articles ADD COLUMN publish_reason TEXT DEFAULT NULL` },
+    { table: 'contact_submissions', name: 'attachments',  sql: `ALTER TABLE contact_submissions ADD COLUMN attachments TEXT DEFAULT NULL COMMENT '첨부 이미지 URL(JSON 배열)'` },
+  ];
+  for (const col of extraCols) {
+    try {
+      const [[r]] = await pool.query(`SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?`, [col.table, col.name]);
+      if (r.cnt === 0) { await pool.query(col.sql); console.log(`✅ ${col.table}.${col.name} 추가`); }
+    } catch(e) { console.error(`❌ ${col.table}.${col.name}:`, e.message); }
+  }
 })();
 
 // Nginx 뒷단에서 실제 접속자 IP(X-Forwarded-For)를 사용 (요청 제한용)
@@ -371,6 +413,7 @@ app.use('/uploads', express.static(uploadsDir));
 // 라우트
 app.use('/api/auth', authRoutes);
 app.use('/api/account', accountRoutes);
+app.use('/api/reader-submissions', readerSubmissionRoutes);
 app.use('/api/newspapers', newspaperRoutes);
 app.use('/api/articles', viewsRoutes);   // view/read-time/stats/hot-issues (먼저 등록)
 app.use('/api/articles', articleRoutes);
