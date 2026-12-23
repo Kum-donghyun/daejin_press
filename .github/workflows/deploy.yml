@@ -71,6 +71,8 @@ jobs:
             sudo systemctl reload nginx
 
   # 2) 백엔드(Node/PM2) Private 서버 배포 (Public을 Bastion으로 경유)
+  #    Private 서버는 외부 인터넷(github.com / npm registry)에 접속할 수 없으므로
+  #    러너에서 의존성까지 포함해 패키징한 뒤, Public을 거쳐 파일로 전달한다.
   deploy-backend:
     runs-on: ubuntu-latest
     needs: [build-and-deploy-frontend]
@@ -79,45 +81,83 @@ jobs:
         shell: bash
 
     steps:
-      - name: Deploy backend to Private via Public (Bastion)
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node (for backend deps)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: backend/package-lock.json
+
+      # 의존성이 모두 순수 JS(bcryptjs, mysql2 등)라 러너에서 설치한 node_modules를 그대로 사용 가능
+      - name: Install backend deps & package
+        working-directory: backend
+        run: |
+          npm ci --omit=dev
+          mkdir -p ../deploy
+          tar czf ../deploy/backend.tgz src package.json package-lock.json node_modules
+          ls -lh ../deploy/backend.tgz
+
+      - name: Prepare upload dir on Public
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.PUBLIC_HOST }}
           username: ${{ secrets.PUBLIC_USER }}
           key: ${{ secrets.PUBLIC_SSH_KEY }}
           script: |
+            mkdir -p /tmp/dju-deploy
+            rm -f /tmp/dju-deploy/backend.tgz
+
+      - name: Upload backend package to Public
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.PUBLIC_HOST }}
+          username: ${{ secrets.PUBLIC_USER }}
+          key: ${{ secrets.PUBLIC_SSH_KEY }}
+          source: "deploy/backend.tgz"
+          target: "/tmp/dju-deploy"
+          strip_components: 1
+
+      - name: Deploy backend to Private via Public (Bastion)
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.PUBLIC_HOST }}
+          username: ${{ secrets.PUBLIC_USER }}
+          key: ${{ secrets.PUBLIC_SSH_KEY }}
+          command_timeout: 15m
+          script: |
             set -e
 
-            # Public -> Private 접속
+            # Public -> Private 파일 전달
+            scp -o StrictHostKeyChecking=no /tmp/dju-deploy/backend.tgz root@10.10.20.6:/tmp/backend.tgz
+
+            # Public -> Private 접속 후 교체 및 재기동
             ssh -o StrictHostKeyChecking=no root@10.10.20.6 "bash -lc '
               set -e
 
-              # (1) nvm 로드 (비로그인 쉘에서도 node/npm 사용 가능하게)
+              # (1) nvm 로드 (비로그인 쉘에서도 node/pm2 사용 가능하게)
               export NVM_DIR=\"\$HOME/.nvm\"
               [ -s \"\$NVM_DIR/nvm.sh\" ] && . \"\$NVM_DIR/nvm.sh\"
-
-              # (2) 원하는 Node 버전 활성화
               nvm use --lts
 
-              # (3) 레포 동기화
-              REPO_URL=\"${{ secrets.REPO_URL }}\"
+              # (2) 코드 교체 (.env, uploads/ 는 보존)
               APP_DIR=\"${{ secrets.PRIVATE_APP_DIR }}\"
+              BACKEND_DIR=\"\$APP_DIR/backend\"
+              mkdir -p \"\$BACKEND_DIR/uploads\"
+              rm -rf \"\$BACKEND_DIR/src\" \"\$BACKEND_DIR/node_modules\"
+              tar xzf /tmp/backend.tgz -C \"\$BACKEND_DIR\"
+              rm -f /tmp/backend.tgz
 
-              if [ ! -d \"\$APP_DIR/.git\" ]; then
-                git clone \"\$REPO_URL\" \"\$APP_DIR\"
-              fi
-
-              cd \"\$APP_DIR\"
-              git fetch --all
-              git reset --hard origin/main
-
-              # (4) 백엔드 의존성 설치 + PM2 재기동
-              cd \"\$APP_DIR/backend\"
-              npm ci --omit=dev
-
+              # (3) PM2 재기동
+              cd \"\$BACKEND_DIR\"
               pm2 describe dju-press-backend >/dev/null 2>&1 \
-                && pm2 reload dju-press-backend \
+                && pm2 reload dju-press-backend --update-env \
                 || pm2 start src/server.js --name dju-press-backend
 
               pm2 save
+              echo \"✅ backend deployed: ${{ github.sha }}\"
             '"
+
+            rm -f /tmp/dju-deploy/backend.tgz
