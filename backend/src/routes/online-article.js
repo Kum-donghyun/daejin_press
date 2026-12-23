@@ -63,6 +63,7 @@ router.get('/public/:id', async (req, res) => {
 router.post('/:id/view', async (req, res) => {
   const articleId = req.params.id;
   const token = req.headers.authorization?.split(' ')[1];
+  let viewerId = null;
 
   if (token) {
     try {
@@ -71,13 +72,14 @@ router.post('/:id/view', async (req, res) => {
       if (decoded.role === 'admin' || decoded.role === 'reporter') {
         return res.json({ counted: false });
       }
+      viewerId = decoded.id;
     } catch {}
   }
 
   try {
     const [ins] = await pool.query(
-      `INSERT INTO article_views (article_id, article_type, view_type) VALUES (?, 'online', 'view')`,
-      [articleId]
+      `INSERT INTO article_views (article_id, article_type, user_id, view_type) VALUES (?, 'online', ?, 'view')`,
+      [articleId, viewerId]
     );
     res.json({ counted: true, view_id: ins.insertId });
   } catch (err) {

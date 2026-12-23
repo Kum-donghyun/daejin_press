@@ -1,6 +1,7 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import axios from 'axios';
+import MyActivity from './MyActivity';
 
 const API = '/api';
 const POSITIONS = ['기자', '수습기자', '편집장', '부편집장'];
@@ -334,6 +335,9 @@ function ProfileModal({ onClose }) {
               )}
             </div>
           )}
+
+          {/* ── 내 활동 (실명 독자만) ── */}
+          {isReader && verifiedStatus === 'approved' && <MyActivity onNavigate={onClose} />}
 
           {/* 저장/취소 버튼 */}
           <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>

@@ -126,6 +126,9 @@ router.post(
           nickname: user.nickname,
           role: user.role,
           avatar: user.avatar,
+          position: user.position,
+          verified_status: user.verified_status,
+          verified_type: user.verified_type,
         },
       });
     } catch (err) {
@@ -139,7 +142,7 @@ router.post(
 router.get('/me', authenticate, async (req, res) => {
   try {
     const [users] = await pool.query(
-      'SELECT id, email, name, nickname, role, position, avatar, created_at FROM users WHERE id = ?',
+      'SELECT id, email, name, nickname, role, position, avatar, verified_status, verified_type, created_at FROM users WHERE id = ?',
       [req.user.id]
     );
 
@@ -181,7 +184,7 @@ router.put('/me', authenticate, async (req, res) => {
     );
 
     const [users] = await pool.query(
-      'SELECT id, email, name, nickname, role, position, avatar FROM users WHERE id = ?',
+      'SELECT id, email, name, nickname, role, position, avatar, verified_status, verified_type FROM users WHERE id = ?',
       [req.user.id]
     );
 

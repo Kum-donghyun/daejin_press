@@ -16,6 +16,7 @@ const contactRoutes   = require('./routes/contact');
 const viewsRoutes     = require('./routes/views');
 const commentsRoutes  = require('./routes/comments');
 const verifiedRoutes  = require('./routes/verified');
+const accountRoutes   = require('./routes/account');
 const pool = require('./config/db');
 
 const app = express();
@@ -321,7 +322,43 @@ if (!fs.existsSync(uploadsDir)) {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
     console.log('✅ comments 테이블 확인/생성 완료');
   } catch(e) { console.error('❌ comments:', e.message); }
+
+  // article_views.user_id (로그인 독자의 최근 본 기사 목록용)
+  try {
+    const [[r]] = await pool.query(`SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='article_views' AND COLUMN_NAME='user_id'`);
+    if (r.cnt === 0) {
+      await pool.query(`ALTER TABLE article_views ADD COLUMN user_id INT NULL AFTER article_type, ADD INDEX idx_user (user_id, created_at)`);
+      console.log('✅ article_views.user_id 추가');
+    }
+  } catch(e) { console.error('❌ article_views.user_id:', e.message); }
+
+  // password_resets 테이블 (비밀번호 재설정 요청)
+  try {
+    await pool.query(`CREATE TABLE IF NOT EXISTS password_resets (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      method ENUM('email','admin') NOT NULL,
+      secret_hash CHAR(64) NOT NULL,
+      status ENUM('pending','approved','rejected','used','expired') NOT NULL DEFAULT 'pending',
+      attempts TINYINT NOT NULL DEFAULT 0,
+      claimed_name VARCHAR(100) DEFAULT NULL,
+      claimed_id VARCHAR(30) DEFAULT NULL,
+      identity_match TINYINT(1) NOT NULL DEFAULT 0,
+      admin_note VARCHAR(255) DEFAULT NULL,
+      approved_by INT DEFAULT NULL,
+      expires_at DATETIME NOT NULL,
+      used_at DATETIME DEFAULT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      UNIQUE KEY uq_secret (secret_hash),
+      INDEX idx_user_status (user_id, status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    console.log('✅ password_resets 테이블 확인/생성 완료');
+  } catch(e) { console.error('❌ password_resets:', e.message); }
 })();
+
+// Nginx 뒷단에서 실제 접속자 IP(X-Forwarded-For)를 사용 (요청 제한용)
+app.set('trust proxy', 1);
 
 // 미들웨어
 app.use(cors({
@@ -333,6 +370,7 @@ app.use('/uploads', express.static(uploadsDir));
 
 // 라우트
 app.use('/api/auth', authRoutes);
+app.use('/api/account', accountRoutes);
 app.use('/api/newspapers', newspaperRoutes);
 app.use('/api/articles', viewsRoutes);   // view/read-time/stats/hot-issues (먼저 등록)
 app.use('/api/articles', articleRoutes);

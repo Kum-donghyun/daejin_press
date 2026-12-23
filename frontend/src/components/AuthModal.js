@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { FindIdForm, ResetPasswordForm } from './AccountRecovery';
 
 function AuthModal({ onClose }) {
   const { login, register } = useAuth();
   const [isLogin, setIsLogin] = useState(true);
+  const [recovery, setRecovery] = useState(null); // null | 'find-id' | 'reset'
   const [loading, setLoading] = useState(false);
 
   // 로그인 폼
@@ -59,12 +61,28 @@ function AuthModal({ onClose }) {
             <i className="fas fa-newspaper text-2xl"></i>
           </div>
           <h2 className="text-2xl font-extrabold text-gray-900">
-            {isLogin ? '로그인' : '회원가입'}
+            {recovery === 'find-id' ? '아이디 찾기' : recovery === 'reset' ? '비밀번호 재설정' : isLogin ? '로그인' : '회원가입'}
           </h2>
           <p className="text-gray-400 text-sm mt-1">
-            {isLogin ? '대진대학교 신문사에 오신 것을 환영합니다' : '독자 계정을 만들어 댓글과 반응을 남겨보세요'}
+            {recovery === 'find-id' ? '이름 또는 닉네임으로 가입한 아이디를 찾습니다'
+              : recovery === 'reset' ? '본인 확인 후 새 비밀번호를 설정합니다'
+              : isLogin ? '대진대학교 신문사에 오신 것을 환영합니다' : '독자 계정을 만들어 댓글과 반응을 남겨보세요'}
           </p>
         </div>
+
+        {recovery && (
+          <>
+            {recovery === 'find-id' ? <FindIdForm /> : <ResetPasswordForm onDone={() => setRecovery(null)} />}
+            <div className="mt-6 flex justify-center gap-4 text-sm text-gray-500">
+              <button onClick={() => setRecovery(null)} className="hover:text-[#004b93]">← 로그인으로</button>
+              <button onClick={() => setRecovery(recovery === 'find-id' ? 'reset' : 'find-id')} className="hover:text-[#004b93]">
+                {recovery === 'find-id' ? '비밀번호 재설정' : '아이디 찾기'}
+              </button>
+            </div>
+          </>
+        )}
+
+        {!recovery && (<>
 
         {/* 에러 메시지 */}
         {error && (
@@ -116,6 +134,12 @@ function AuthModal({ onClose }) {
                 </span>
               ) : '로그인'}
             </button>
+
+            <div className="mt-3 flex justify-center gap-3 text-xs text-gray-500">
+              <button type="button" onClick={() => { setRecovery('find-id'); setError(''); }} className="hover:text-[#004b93]">아이디 찾기</button>
+              <span className="text-gray-300">|</span>
+              <button type="button" onClick={() => { setRecovery('reset'); setError(''); }} className="hover:text-[#004b93]">비밀번호 재설정</button>
+            </div>
 
             {/* 계정 설정 안내 */}
             <div className="mt-4 p-3 bg-blue-50 rounded-xl">
@@ -217,6 +241,7 @@ function AuthModal({ onClose }) {
             {isLogin ? '계정이 없으신가요? 회원가입' : '이미 계정이 있으신가요? 로그인'}
           </button>
         </div>
+        </>)}
 
         {/* 닫기 */}
         <button

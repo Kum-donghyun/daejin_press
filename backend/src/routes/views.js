@@ -8,6 +8,7 @@ const router = express.Router();
 router.post('/:id/view', async (req, res) => {
   const articleId = req.params.id;
   const token = req.headers.authorization?.split(' ')[1];
+  let viewerId = null;
 
   // 토큰이 있으면 기자/관리자 여부 확인
   if (token) {
@@ -17,14 +18,15 @@ router.post('/:id/view', async (req, res) => {
       if (decoded.role === 'admin' || decoded.role === 'reporter') {
         return res.json({ counted: false });
       }
+      viewerId = decoded.id;
     } catch {}
   }
 
   try {
     // article_type을 반드시 명시 (온라인 기사와 id가 겹쳐도 섞이지 않도록)
     const [ins] = await pool.query(
-      `INSERT INTO article_views (article_id, article_type, view_type) VALUES (?, 'newspaper', 'view')`,
-      [articleId]
+      `INSERT INTO article_views (article_id, article_type, user_id, view_type) VALUES (?, 'newspaper', ?, 'view')`,
+      [articleId, viewerId]
     );
     // articles 테이블 캐시 업데이트
     await pool.query(

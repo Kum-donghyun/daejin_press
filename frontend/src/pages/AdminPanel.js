@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import axios from 'axios';
 import TickerManager from '../components/TickerManager';
 import ArticleStatsPanel from '../components/ArticleStatsPanel';
+import PasswordResetManager from '../components/PasswordResetManager';
 
 const API = '/api';
 
@@ -17,7 +18,12 @@ const ONLINE_STATUS = {
 function AdminPanel() {
   const { user, showToast } = useAuth();
   const navigate = useNavigate();
-  const [tab, setTab] = useState('newspapers');
+  const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') || 'newspapers');
+  const [resetPending, setResetPending] = useState(0);
+  const fetchResetPending = () => {
+    axios.get('/api/account/admin/password-resets/pending-count', { headers: { Authorization: `Bearer ${localStorage.getItem('dju_token')}` } })
+      .then(r => setResetPending(r.data.count || 0)).catch(() => {});
+  };
 
   // 신문 호수
   const [newspapers, setNewspapers] = useState([]);
@@ -59,6 +65,7 @@ function AdminPanel() {
     if (!user || user.role !== 'admin') { navigate('/'); return; }
     fetchNewspapers();
     fetchPendingCounts();
+    fetchResetPending();
   }, [user, navigate]);
 
   useEffect(() => {
@@ -268,6 +275,7 @@ function AdminPanel() {
     { key: 'position-requests', label: '직책 신청 관리',    icon: 'fas fa-user-check', badge: pendingCount },
     { key: 'contacts',          label: '문의·제보 관리',    icon: 'fas fa-inbox',      badge: contactUnread },
     { key: 'verified',          label: '실명 인증 승인',    icon: 'fas fa-id-card',    badge: verifiedPending },
+    { key: 'password-resets',   label: '비밀번호 재설정',   icon: 'fas fa-key',        badge: resetPending },
     { key: 'stats',             label: '기사 통계',          icon: 'fas fa-chart-bar' },
   ];
 
@@ -667,6 +675,9 @@ function AdminPanel() {
 
       {/* ─────── 기사 통계 탭 ─────── */}
       {tab === 'stats' && <ArticleStatsPanel scope="admin" />}
+
+      {/* ─────── 비밀번호 재설정 요청 탭 ─────── */}
+      {tab === 'password-resets' && <PasswordResetManager onChange={fetchResetPending} />}
 
       {/* ─────── 실명 인증 승인 탭 ─────── */}
       {tab === 'verified' && (() => {
