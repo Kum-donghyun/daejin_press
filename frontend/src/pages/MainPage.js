@@ -207,7 +207,7 @@ function OpinionArticle({ article, onClick }) {
 
 /* ── 메인 컴포넌트 ───────────────────────────────────────────────────────── */
 function MainPage() {
-  const [activeTab, setActiveTab] = useState('전체뉴스보기');
+  const [activeTab, setActiveTab] = useState(0); // 탭 인덱스 (0 = 전체뉴스보기)
   const { isLoggedIn, user } = useAuth();
   const navigate = useNavigate();
   const [approvedData, setApprovedData] = useState({ articles: [], tabs: [], tabPageMap: [], newspaper: null });
@@ -222,7 +222,7 @@ function MainPage() {
     axios.get(`${API}/newspapers/approved/articles`)
       .then(res => {
         setApprovedData(res.data);
-        if (res.data.tabs?.length > 0) setActiveTab('전체뉴스보기');
+        setActiveTab(0);
       })
       .catch(() => {});
     axios.get(`${API}/online-articles/public?limit=8`)
@@ -243,8 +243,13 @@ function MainPage() {
 
   const filteredArticles = (() => {
     if (!approvedData.articles?.length) return [];
-    const idx = tabs.indexOf(activeTab);
+    const idx = activeTab;
     if (idx <= 0) return approvedData.articles;
+    // 최신 호수가 덜 채워진 경우: 최신→이전 호수 순서 목록을 탭당 4개씩 분할
+    if (approvedData.mode === 'mixed') {
+      const per = approvedData.perTab || 4;
+      return approvedData.articles.slice((idx - 1) * per, idx * per);
+    }
     return approvedData.articles.filter(a => a.page_number === approvedData.tabPageMap[idx]);
   })();
 
@@ -304,16 +309,16 @@ function MainPage() {
         {/* ── 호(號) 탭 ── */}
         {tabs.length > 0 && (
           <div className="scroll-hide" style={{ display: 'flex', borderBottom: '2px solid #e5e7eb', marginTop: '20px', overflowX: 'auto' }}>
-            {tabs.map(tab => (
+            {tabs.map((tab, i) => (
               <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
+                key={i}
+                onClick={() => setActiveTab(i)}
                 style={{
                   padding: '10px 20px 10px 0',
                   fontSize: '13px', fontWeight: 700,
                   background: 'none', border: 'none',
-                  borderBottom: activeTab === tab ? '3px solid #003580' : '3px solid transparent',
-                  color: activeTab === tab ? '#003580' : '#9ca3af',
+                  borderBottom: activeTab === i ? '3px solid #003580' : '3px solid transparent',
+                  color: activeTab === i ? '#003580' : '#9ca3af',
                   cursor: 'pointer', whiteSpace: 'nowrap',
                   marginBottom: '-2px', transition: 'all 0.2s',
                 }}

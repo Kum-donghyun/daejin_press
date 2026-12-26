@@ -481,26 +481,69 @@ router.get('/approved/articles', async (req, res) => {
 
     const np = latestNewspaper[0];
 
-    // 해당 호수의 승인된 기사 (한컷대진 제외)
-    const [articles] = await pool.query(
-      `SELECT a.id, a.title, a.subtitle, a.body, a.photo1_url, a.reporter_name,
-              ns.section_key, ns.section_name, ns.page_number, ns.sort_order, ns.category
-       FROM articles a
-       JOIN newspaper_sections ns ON a.section_id = ns.id
-       WHERE a.newspaper_id = ? AND a.status = 'approved' AND ns.section_key != '4면한컷대진'
-       ORDER BY ns.sort_order ASC`,
+    // 호수별 승인 기사 (한컷대진 제외, 지면 순서)
+    const fetchApproved = async (newspaperId) => {
+      const [rows] = await pool.query(
+        `SELECT a.id, a.title, a.subtitle, a.body, a.photo1_url, a.reporter_name,
+                ns.section_key, ns.section_name, ns.page_number, ns.sort_order, ns.category,
+                n.issue_number
+         FROM articles a
+         JOIN newspaper_sections ns ON a.section_id = ns.id
+         JOIN newspapers n ON n.id = a.newspaper_id
+         WHERE a.newspaper_id = ? AND a.status = 'approved' AND ns.section_key != '4면한컷대진'
+         ORDER BY ns.page_number ASC, ns.sort_order ASC, a.id ASC`,
+        [newspaperId]
+      );
+      return rows;
+    };
+
+    const articles = await fetchApproved(np.id);
+
+    // 최신 호수의 모든 지면(한컷대진 제외)이 승인 기사로 채워졌는지 확인
+    const [[{ emptyCount }]] = await pool.query(
+      `SELECT COUNT(*) AS emptyCount FROM newspaper_sections ns
+       WHERE ns.newspaper_id = ? AND ns.section_key != '4면한컷대진'
+         AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.section_id = ns.id AND a.status = 'approved')`,
       [np.id]
     );
 
-    // 탭 구성: 1면탑, 2면탑, 3면문화면1, 4면칼럼, 5면기획탑, 6면기획1 의 제목
-    const tabKeys = ['1면탑', '2면탑', '3면문화면1', '4면칼럼', '5면기획탑', '6면기획1'];
-    const tabArticles = tabKeys.map(key => articles.find(a => a.section_key === key)).filter(Boolean);
-    const tabs = ['전체뉴스보기', ...tabArticles.map(a => a.title || a.section_name)];
+    // ── 상황 1: 모든 지면이 채워짐 → 기존 로직 (탭 = 면 단위) ──
+    if (Number(emptyCount) === 0) {
+      const tabKeys = ['1면탑', '2면탑', '3면문화면1', '4면칼럼', '5면기획탑', '6면기획1'];
+      const tabArticles = tabKeys.map(key => articles.find(a => a.section_key === key)).filter(Boolean);
+      const tabs = ['전체뉴스보기', ...tabArticles.map(a => a.title || a.section_name)];
+      const tabPageMap = [null, ...tabArticles.map(a => a.page_number)];
+      return res.json({ mode: 'full', newspaper: np, articles, tabs, tabPageMap });
+    }
 
-    // 각 탭의 페이지 번호 매핑
-    const tabPageMap = [null, ...tabArticles.map(a => a.page_number)];
+    // ── 상황 2: 일부만 채워짐 → 최신 호수 기사(지면 순) + 직전 호수 기사(지면 순) ──
+    //    탭 구분 없이 4개씩 순서대로 6개 탭을 채우고, 넘치는 이전 호수 기사(뒤쪽 지면)는 제외
+    const TAB_COUNT = 6, PER_TAB = 4, MAX = TAB_COUNT * PER_TAB;
+    const [[prevNp]] = await pool.query(
+      `SELECT id, issue_number, title, publish_date FROM newspapers
+       WHERE status = 'published' AND id != ?
+         AND (issue_number < ? OR (issue_number IS NULL AND published_at < (SELECT published_at FROM newspapers WHERE id = ?)))
+       ORDER BY issue_number DESC, published_at DESC LIMIT 1`,
+      [np.id, np.issue_number, np.id]
+    );
+    const prevArticles = prevNp
+      ? (await fetchApproved(prevNp.id)).map(a => ({ ...a, is_previous: true }))
+      : [];
 
-    res.json({ newspaper: np, articles, tabs, tabPageMap });
+    const combined = [...articles, ...prevArticles].slice(0, MAX);
+    const chunkCount = Math.min(TAB_COUNT, Math.ceil(combined.length / PER_TAB));
+    const tabChunks = Array.from({ length: chunkCount }, (_, i) => combined.slice(i * PER_TAB, (i + 1) * PER_TAB));
+    const tabs = ['전체뉴스보기', ...tabChunks.map(c => c[0].title || c[0].section_name)];
+
+    res.json({
+      mode: 'mixed',
+      newspaper: np,
+      previous_newspaper: prevNp || null,
+      articles: combined,
+      tabs,
+      tabPageMap: [],
+      perTab: PER_TAB,
+    });
   } catch (err) {
     console.error('승인 기사 조회 에러:', err);
     res.status(500).json({ message: '서버 오류가 발생했습니다.' });
