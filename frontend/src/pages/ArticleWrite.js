@@ -26,6 +26,23 @@ function stripHtml(html) {
   return tmp.textContent || tmp.innerText || '';
 }
 
+/* ── 컨펌 마크업 판별 (data-cf 속성 우선, 과거 데이터는 인라인 색상으로 호환) ── */
+const isDelMark = (el) => el.dataset.cf === 'del' ||
+  ((el.style.textDecoration || el.style.textDecorationLine || '').includes('line-through') && /^(red|rgb\(255, 0, 0\))$/.test(el.style.color));
+const isAddMark = (el) => el.dataset.cf === 'add' || /^(blue|rgb\(0, 0, 255\))$/.test(el.style.color);
+const unwrapEl = (el) => {
+  const parent = el.parentNode;
+  if (!parent) return;
+  while (el.firstChild) parent.insertBefore(el.firstChild, el);
+  parent.removeChild(el);
+};
+const stripZeroWidth = (root) => {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach(n => { if (n.nodeValue.includes('\u200B')) n.nodeValue = n.nodeValue.replace(/\u200B/g, ''); });
+};
+
 function EditableField({ innerRef, initialHtml, onChange, placeholder, className, editable }) {
   const initialized = useRef(false);
   useEffect(() => {
@@ -106,6 +123,7 @@ function ArticleWrite() {
   const [confirmStarted, setConfirmStarted] = useState(false);
   const [confirmTargets, setConfirmTargets] = useState([]);
   const [selectedTargetId, setSelectedTargetId] = useState('');
+  const [memos, setMemos] = useState([]); // [{ id, quote, text }] 편집장 컨펌 메모
 
   const titleRef = useRef(null);
   const subtitleRef = useRef(null);
@@ -141,6 +159,8 @@ function ArticleWrite() {
     setTitleText(stripHtml(snapshot.title));
     setSubtitleText(stripHtml(snapshot.subtitle));
     setBodyText(stripHtml(snapshot.body));
+    // 되돌리기로 노란 표시가 사라진 메모는 목록에서도 제거
+    setMemos(m => m.filter(x => document.querySelector(`mark[data-memo-id="${x.id}"]`)));
     showToast('편집 수정이 취소되었습니다.', 'success');
   }, [showToast]);
 
@@ -194,24 +214,31 @@ function ArticleWrite() {
       const a = res.data.article;
       setArticle(a);
 
-      // 컨펌 완료 상태이고 confirm_content가 있으면 기자에게 컨펌 내용 표시
-      if (a.status === 'confirmed' && a.confirm_content && isReporter) {
-        const cc = typeof a.confirm_content === 'string' ? JSON.parse(a.confirm_content) : a.confirm_content;
-        setInitTitle(cc.title || a.title || '');
-        setInitSubtitle(cc.subtitle || a.subtitle || '');
-        setInitBody(cc.body || a.body || '');
-        setInitCaption1(cc.caption1 || a.caption1 || '');
-        setInitCaption2(cc.caption2 || a.caption2 || '');
+      // 컨펌 완료 상태이고 confirm_content가 있으면 담당 작성자(기자 또는 지면을 쓴 편집장/부편집장)에게 컨펌 내용 표시
+      let cc = null;
+      if (a.confirm_content) {
+        try { cc = typeof a.confirm_content === 'string' ? JSON.parse(a.confirm_content) : a.confirm_content; } catch { cc = null; }
+      }
+      const isMine = user && a.assigned_reporter_id === user.id;
+      if (a.status === 'confirmed' && cc && isMine) {
+        setInitTitle(cc.title ?? a.title ?? '');
+        setInitSubtitle(cc.subtitle ?? a.subtitle ?? '');
+        setInitBody(cc.body ?? a.body ?? '');
+        setInitCaption1(cc.caption1 ?? a.caption1 ?? '');
+        setInitCaption2(cc.caption2 ?? a.caption2 ?? '');
+        setMemos(Array.isArray(cc.memos) ? cc.memos : []);
       } else {
+        setMemos([]);
         setInitTitle(a.title || '');
         setInitSubtitle(a.subtitle || '');
         setInitBody(a.body || '');
         setInitCaption1(a.caption1 || '');
         setInitCaption2(a.caption2 || '');
       }
-      setTitleText(stripHtml(a.title || ''));
-      setSubtitleText(stripHtml(a.subtitle || ''));
-      setBodyText(stripHtml(a.body || ''));
+      const shown = (a.status === 'confirmed' && cc && isMine) ? cc : a;
+      setTitleText(stripHtml(shown.title || ''));
+      setSubtitleText(stripHtml(shown.subtitle || ''));
+      setBodyText(stripHtml(shown.body || ''));
       setReporterName(a.reporter_name || user.name || '');
       setReporterEmail(a.reporter_email || user.email || '');
       if (a.photo1_url) setPhoto1Preview(BACKEND + a.photo1_url);
@@ -346,6 +373,7 @@ function ArticleWrite() {
     }
     const range = sel.getRangeAt(0);
     const span = document.createElement('span');
+    span.dataset.cf = 'del';
     span.style.color = 'red';
     span.style.textDecoration = 'line-through';
     span.appendChild(range.extractContents());
@@ -371,6 +399,7 @@ function ArticleWrite() {
     const range = sel.getRangeAt(0);
     range.collapse(false);
     const span = document.createElement('span');
+    span.dataset.cf = 'add';
     span.style.color = 'blue';
     span.textContent = '\u200B';
     range.insertNode(span);
@@ -401,14 +430,111 @@ function ArticleWrite() {
     sel.removeAllRanges();
   }, [isReviewer, pushUndo]);
 
+  // 편집장: 메모하기 (드래그한 부분 노란 바탕 + 메모 입력 칸)
+  const applyMemo = useCallback(() => {
+    if (!isReviewer) return;
+    const sel = window.getSelection();
+    if (!sel.rangeCount || sel.isCollapsed) {
+      showToast('메모할 문장을 먼저 드래그해주세요.', 'error');
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const anc = range.commonAncestorContainer;
+    const host = anc.nodeType === 1 ? anc : anc.parentElement;
+    if (!host || !host.closest('[contenteditable="true"]')) return;
+    pushUndo();
+    if (!confirmStarted) {
+      setConfirmStarted(true);
+      const token = localStorage.getItem('dju_token');
+      axios.put(API + '/articles/' + article.id + '/start-confirm', {}, {
+        headers: { Authorization: 'Bearer ' + token }
+      }).catch(() => {});
+    }
+    const id = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const mark = document.createElement('mark');
+    mark.dataset.cf = 'memo';
+    mark.dataset.memoId = id;
+    mark.style.backgroundColor = '#fde047';
+    mark.style.color = 'inherit';
+    mark.appendChild(range.extractContents());
+    range.insertNode(mark);
+    sel.removeAllRanges();
+    const quote = (mark.textContent || '').replace(/\u200B/g, '').trim();
+    setMemos(m => [...m, { id, quote: quote.length > 60 ? quote.slice(0, 60) + '…' : quote, text: '' }]);
+    setTimeout(() => { const el = document.getElementById('memo-input-' + id); if (el) el.focus(); }, 50);
+  }, [isReviewer, pushUndo, confirmStarted, article, showToast]);
+
+  const updateMemoText = (id, text) => setMemos(m => m.map(x => (x.id === id ? { ...x, text } : x)));
+
+  // 편집장: 개별 메모 삭제 (노란 표시도 해제)
+  const deleteMemo = (id) => {
+    const mark = document.querySelector(`mark[data-memo-id="${id}"]`);
+    if (mark) { pushUndo(); unwrapEl(mark); }
+    setMemos(m => m.filter(x => x.id !== id));
+  };
+
+  const focusMemoMark = (id) => {
+    const mark = document.querySelector(`mark[data-memo-id="${id}"]`);
+    if (!mark) return;
+    mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    mark.animate([{ outline: '3px solid #f59e0b' }, { outline: '3px solid transparent' }], { duration: 1200 });
+  };
+
+  const syncTexts = () => {
+    setTitleText(stripHtml(titleRef.current ? titleRef.current.innerHTML : ''));
+    setSubtitleText(stripHtml(subtitleRef.current ? subtitleRef.current.innerHTML : ''));
+    setBodyText(stripHtml(bodyRef.current ? bodyRef.current.innerHTML : ''));
+  };
+  const fieldRoots = () => [titleRef, subtitleRef, bodyRef, caption1Ref, caption2Ref].map(r => r.current).filter(Boolean);
+
+  // 작성자: 컨펌대로 수정하기 (빨간 문장 삭제, 파란 문장은 검은 글씨로)
+  const applyConfirmEdits = () => {
+    const roots = fieldRoots();
+    const dels = [], adds = [];
+    roots.forEach(root => root.querySelectorAll('span').forEach(el => {
+      if (isDelMark(el)) dels.push(el);
+      else if (isAddMark(el)) adds.push(el);
+    }));
+    if (dels.length === 0 && adds.length === 0) {
+      showToast('반영할 삭제(빨간)·추가(파란) 표시가 없습니다.', 'info');
+      return;
+    }
+    if (!window.confirm(`빨간 문장 ${dels.length}곳을 삭제하고, 파란 문장 ${adds.length}곳을 본문에 반영합니다. 계속할까요?`)) return;
+    dels.forEach(el => el.remove());
+    adds.forEach(el => { el.style.color = ''; unwrapEl(el); });
+    roots.forEach(stripZeroWidth);
+    syncTexts();
+    showToast('컨펌 내용대로 수정되었습니다. 확인 후 컨펌 재요청해주세요.', 'success');
+  };
+
+  // 작성자: 메모 삭제하기 (노란 바탕 + 컨펌 메모 제거)
+  const removeAllMemos = () => {
+    const marks = [];
+    fieldRoots().forEach(root => root.querySelectorAll('mark[data-cf="memo"]').forEach(el => marks.push(el)));
+    if (marks.length === 0 && memos.length === 0) {
+      showToast('삭제할 메모가 없습니다.', 'info');
+      return;
+    }
+    if (!window.confirm('노란 표시와 컨펌 메모를 모두 삭제할까요?')) return;
+    marks.forEach(unwrapEl);
+    setMemos([]);
+    syncTexts();
+  };
+
   // 편집장: 컨펌 완료
   const handleConfirmDone = async () => {
-    setSaving(true);
     const html = collectHtml();
+    // 본문에 노란 표시가 남아있는 메모만 전송
+    const liveMemos = memos.filter(x => document.querySelector(`mark[data-memo-id="${x.id}"]`));
+    if (liveMemos.some(x => !x.text.trim())) {
+      showToast('내용이 비어 있는 메모가 있습니다. 메모를 작성하거나 삭제해주세요.', 'error');
+      return;
+    }
+    setSaving(true);
     try {
       const token = localStorage.getItem('dju_token');
       await axios.put(API + '/articles/' + article.id + '/confirm', {
-        confirm_content: html
+        confirm_content: { ...html, memos: liveMemos.map(x => ({ id: x.id, quote: x.quote, text: x.text.trim() })) }
       }, { headers: { Authorization: 'Bearer ' + token } });
       showToast('컨펌이 완료되었습니다. 담당 기자에게 알림이 전송됩니다.', 'success');
       setConfirmStarted(false);
@@ -536,6 +662,13 @@ function ArticleWrite() {
           >
             <i className="fas fa-plus"></i>
           </button>
+          <button
+            onMouseDown={(e) => { e.preventDefault(); applyMemo(); }}
+            className="w-10 h-10 rounded-full flex items-center justify-center bg-yellow-100 text-yellow-700 hover:bg-yellow-200 transition shadow-sm"
+            title="메모하기 (문장 드래그 후 클릭)"
+          >
+            <i className="fas fa-sticky-note"></i>
+          </button>
           <div className="h-6 w-px bg-gray-200" />
           <button
             onMouseDown={(e) => { e.preventDefault(); clearFormat(); }}
@@ -584,17 +717,56 @@ function ArticleWrite() {
       </div>
 
       {/* 컨펌 안내 맞사지 (기자용) */}
-      {isReporter && status === 'confirmed' && (
+      {isWriter && status === 'confirmed' && (
         <div className="mb-6 bg-purple-50 border border-purple-200 rounded-2xl p-5">
           <h3 className="font-bold text-purple-800 mb-2">
             <i className="fas fa-edit mr-2"></i>편집장 컨펌 내역
           </h3>
-          <p className="text-sm text-purple-600 mb-3">
-            빨간색 삭선 텍스트에 마우스를 올리면 "지우기" 버튼이, 파란색 텍스트에 마우스를 올리면 "추가하기" 버튼이 표시됩니다.
-            수정 완료 후 하단의 "편집장 컨펌 재요청" 버튼을 클릭해주세요.
+          <ul className="text-sm text-purple-700 mb-2 space-y-1">
+            <li><span style={{ color: 'red', textDecoration: 'line-through' }}>빨간 삭선</span> : 편집장이 삭제를 요청한 문장</li>
+            <li><span style={{ color: 'blue' }}>파란 글씨</span> : 편집장이 추가한 문장</li>
+            <li><mark style={{ backgroundColor: '#fde047' }}>노란 바탕</mark> : 컨펌 메모가 달린 문장 (메모 내용은 메모 목록에서 확인)</li>
+          </ul>
+          <p className="text-xs text-purple-500">
+            하단의 "컨펌대로 수정하기"로 한 번에 반영하거나, 직접 자유롭게 수정한 뒤 "컨펌 재요청"을 눌러주세요.
           </p>
-          <p className="text-xs text-purple-500">또한 검은색 텍스트로 자유롭게 편집할 수 있습니다.</p>
         </div>
+      )}
+
+      {/* 컨펌 메모 목록: 넓은 화면에서는 본문 오른쪽에 고정 */}
+      {(memos.length > 0 || (isReviewer && (status === 'submitted' || status === 'confirming'))) && (
+        <aside className="mb-6 xl:mb-0 xl:fixed xl:top-28 xl:right-6 xl:w-80 xl:max-h-[70vh] xl:overflow-y-auto z-40 bg-yellow-50 border border-yellow-300 rounded-2xl p-4 shadow-sm">
+          <h3 className="font-bold text-yellow-800 text-sm mb-3">
+            <i className="fas fa-sticky-note mr-2"></i>컨펌 메모 {memos.length > 0 ? `(${memos.length})` : ''}
+          </h3>
+          {memos.length === 0 && (
+            <p className="text-xs text-yellow-700">문장을 드래그한 뒤 하단 툴바의 메모 버튼을 누르면 메모를 남길 수 있습니다.</p>
+          )}
+          <div className="space-y-3">
+            {memos.map((m, i) => (
+              <div key={m.id} className="bg-white rounded-xl border border-yellow-200 p-3">
+                <button type="button" onClick={() => focusMemoMark(m.id)} className="text-left w-full text-xs text-gray-500 mb-2 hover:text-gray-800">
+                  <span className="font-bold text-yellow-700 mr-1">#{i + 1}</span>
+                  <span style={{ backgroundColor: '#fde047' }}>“{m.quote}”</span>
+                </button>
+                {isReviewer && (status === 'submitted' || status === 'confirming') ? (
+                  <>
+                    <textarea
+                      id={'memo-input-' + m.id}
+                      value={m.text}
+                      onChange={(e) => updateMemoText(m.id, e.target.value)}
+                      placeholder="컨펌 내용을 입력하세요"
+                      className="w-full text-sm border border-gray-200 rounded-lg p-2 min-h-[64px] outline-none focus:ring-2 focus:ring-yellow-400"
+                    />
+                    <button type="button" onClick={() => deleteMemo(m.id)} className="mt-1 text-xs text-red-500 hover:underline">메모 삭제</button>
+                  </>
+                ) : (
+                  <p className="text-sm text-gray-800 whitespace-pre-wrap">{m.text}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        </aside>
       )}
 
       {/* 승인 완료 기사 재수정 안내 (기자용) */}
@@ -871,6 +1043,24 @@ function ArticleWrite() {
                 <i className="fas fa-clock mr-2"></i>
                 {article.confirm_target_name ? (article.confirm_target_name + '(' + article.confirm_target_position + ') 컨펌 대기 중') : '컨펌 대기 중'}
               </span>
+            )}
+
+            {/* 작성자: 컨펌대로 수정하기 / 메모 삭제하기 */}
+            {isWriter && status === 'confirmed' && (
+              <>
+                <button
+                  onClick={applyConfirmEdits}
+                  className="px-5 py-3 rounded-2xl font-bold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition"
+                >
+                  <i className="fas fa-magic mr-2"></i>컨펌대로 수정하기
+                </button>
+                <button
+                  onClick={removeAllMemos}
+                  className="px-5 py-3 rounded-2xl font-bold bg-yellow-50 text-yellow-700 border border-yellow-300 hover:bg-yellow-100 transition"
+                >
+                  <i className="fas fa-eraser mr-2"></i>메모 삭제하기
+                </button>
+              </>
             )}
 
             {/* 작성자: 컨펌 완료 → 수정 후 재컨펌 요청 */}
